@@ -100,7 +100,7 @@ Needs numpy, scipy, matplotlib; openpyxl for `decay_modes.py`; pytest for the te
 ## References
 
 Balch, M.S., Martin, R. and Ferson, S. (2019) 'Satellite conjunction analysis and the false confidence theorem',
-*Proceedings of the Royal Society A*, 475(2227), 20180565. https://doi.org/10.1098/rspa.2018.0565
+*Proceedings of the Royal Society A*, 475, 20180565. https://doi.org/10.1098/rspa.2018.0565
 
 de Angelis, M., Gray, A., Ferson, S. and Patelli, E. (2023) 'Robust online updating of a digital twin with imprecise
 probability', *Mechanical Systems and Signal Processing*, 186, 109877. https://doi.org/10.1016/j.ymssp.2022.109877
