@@ -212,6 +212,11 @@ def main(folder, simulate=True):
         lo, hi = sb.stiffness_set(data['Jan1'], c)
         out.append(f'factor {factor}  ' + ' / '.join(f'{100 * v:.1f}' for v in (hi - lo) / (hi + lo)) + '   ' + fmt(lo, hi))
 
+    out += ['', 'Choice of the sensor gain tolerance, January, both repeats, kN/m']
+    for tol in (0.005, 0.01, 0.02):
+        both = envelope([sb.stiffness_set(data[s], cal, gain_tol=tol) for s in sb.CALIBRATION])
+        out.append(f'+/- {100 * tol:.1f} %  ' + fmt(*both))
+
     out += ['', 'Change of stiffness between states, % (95 %, modes 1 and 2)']
     for a, b in (('Jan1', 'Dec'), ('Jan2', 'Jan1'), ('Jan2', 'Dec')):
         lo, hi = sb.stiffness_ratio(data[a], data[b])

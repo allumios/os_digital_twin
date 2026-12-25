@@ -78,12 +78,17 @@ gain drift; joint coverage of k1, k2, k3 at a nominal 95 %):
 
 The chosen set is conservative. The figures hold for the ranges in `coverage_study.RANGES`, which are assumptions.
 
+**Second signal processing.** The modal values of the separate free-decay identification (pull request 3) give January bounds
+of 54.0 to 66.3, 58.4 to 69.1 and 59.9 to 70.6 kN/m, within 0.4 kN/m of the table above.
+
 ## Limits
 
 - An error that is the same in all three modes cannot be seen by comparing modes.
 - Apparent stiffness rises by 3 to 7 % from 7 to 30 Hz in all storeys (12 % for k1 in December, where mode 3
   determines k1 poorly). The cause is not identified.
 - The factor 2 on `eps0` is a choice. Factors 1 and 3 give about +/- 6 % and +/- 10 %.
+- The gain calibration covers 1 to 3 Hz only. Nothing here checks the gains at 7 to 31 Hz, where the modes are. With 1 %
+  instead of 0.5 % the January bounds become 53.7 to 66.9, 58.7 to 69.7 and 60.3 to 70.3 kN/m.
 - Clamp and accelerometer masses are estimates. Weighing one complete floor would remove about a third of the width.
 - Session dates come from the file names.
 
