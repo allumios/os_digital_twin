@@ -90,8 +90,10 @@ result depends on how well the sensor gains are known, so both cases are shown.
   within 0.5 % and k2 falls by about 2 %.
 - This depends on the floor masses. With gains known to 1 % the modal data alone
   do not exclude `table+mass`, where k3 / k1 stays at 1.09 to 1.16. The class
-  fails if the gains are known to 0.5 %, and the known weights allow a ratio of
-  at most about 1.04. Weighing floors 1 and 3 settles it.
+  fails if the gains are known to 0.5 %. The gains were calibrated at 1 to 3 Hz
+  only, so 0.5 % is not proven at the modal frequencies, 7 to 31 Hz. The argument
+  against this class is therefore the known weights, which allow a ratio of at
+  most about 1.04. Clamps and sensors have not been weighed.
 - With equal masses, mode 1 needs 5 to 6 % less stiffness than modes 2 and 3.
   `table+soft` states this without explaining it. The cause is not identified.
 - Independent check of the damping: it is not used in any fit. The measured table
@@ -144,8 +146,12 @@ flat from 3 to 11 Hz and higher near 20 Hz.
   0.3 kN/m when the tolerances are halved or doubled.
 - A floor 1 that is 2 % lighter lowers k1 by about 2 kN/m and raises k3 / k1 by
   about 0.03. The complete floors have not been weighed.
-- To settle the masses, weigh floors 1 and 3 complete. To find the cause of the
-  soft first mode, measure the vertical motion at two edges of the base plate.
+
+Laboratory checks that would settle the open points:
+
+1. Weigh floors 1 and 3 complete, with clamps and sensors.
+2. Mount all four sensors side by side on the table for one sweep from 5 to 35 Hz.
+3. Measure the vertical motion at two edges of the base plate.
 
 Reference: Chopra, A.K. (2012) *Dynamics of Structures*, 4th edn, Sections 9.4
 and 9.7 (influence vectors for base translation and rotation).
