@@ -29,3 +29,21 @@ def solve_eigen(k_vec, masses):
     for i in range(n):
         evecs[:, i] /= np.max(np.abs(evecs[:, i]))
     return np.sqrt(np.abs(evals)) / (2 * np.pi), evecs
+
+
+def solve_eigen_batch(k, masses):
+    """
+    Same problem for many stiffness vectors at once: k has the shape (N, n).
+    Returns frequencies (N, n) in Hz and mode shapes (N, n floors, n modes).
+    With x = M^(1/2) phi the matrix is symmetric, so eigvals are real and sorted.
+    """
+    k = np.atleast_2d(np.asarray(k, float))
+    r = 1.0 / np.sqrt(np.asarray(masses, float))
+    n = k.shape[1]
+    K = np.zeros((len(k), n, n))
+    i = np.arange(n)
+    K[:, i, i] = k
+    K[:, i[:-1], i[:-1]] += k[:, 1:]
+    K[:, i[:-1], i[1:]] = K[:, i[1:], i[:-1]] = -k[:, 1:]
+    evals, evecs = np.linalg.eigh(K * np.outer(r, r))
+    return np.sqrt(np.maximum(evals, 0.0)) / (2 * np.pi), evecs * r[:, None]
