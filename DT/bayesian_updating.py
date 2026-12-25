@@ -1,6 +1,7 @@
 """
 Bayesian model updating using TMCMC.
-Frequency-only Gaussian likelihood. MAC is computed separately as a diagnostic.
+The likelihood uses the three frequencies. The measured mode shapes only decide
+which of the two stiffness solutions is meant (see shapes_agree).
 Based on the algorithm by Ching and Chen (2007), following Lye et al. (2021).
 """
 import numpy as np
@@ -8,7 +9,8 @@ import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 import os
-from forward_model import solve_eigen
+from forward_model import solve_eigen_batch
+from signal_processing import mac
 
 FD = "figures"
 os.makedirs(FD, exist_ok=True)
@@ -19,34 +21,64 @@ plt.rcParams.update({
 })
 
 
-def log_lik(theta, masses, f_meas, sigma):
+def log_lik(theta, masses, f_meas, u, dof):
     """
-    Gaussian log-likelihood on frequency residuals.
-    MAC is not part of the likelihood. It is evaluated after the updating
-    as a separate check on mode shape agreement.
+    Log-likelihood of the mean frequencies of one state, theta of shape (N, 3).
+      u    standard uncertainty of the mean (not the scatter of single tests)
+      dof  number of tests minus 1
+    u comes from only four or five tests, so the residual follows a Student t
+    distribution. For many tests this is the usual Gaussian.
     """
-    f_pred, _ = solve_eigen(list(theta), masses)
-    return -0.5 * np.sum(((f_meas - f_pred) / sigma)**2)
+    f_pred, _ = solve_eigen_batch(theta, masses)
+    t2 = ((f_meas - f_pred) / u)**2
+    return -0.5 * np.sum((dof + 1) * np.log1p(t2 / dof), axis=1)
 
 
-def tmcmc(logl_fn, lo, hi, ns=1000, beta=0.2, seed=42):
+def shapes_agree(theta, masses, phi_meas, mac_min):
+    """
+    Two different sets (k1, k2, k3) give the same three frequencies. They differ in
+    the mode shapes, so samples with MAC below mac_min in any mode are left out.
+    phi_meas has one measured shape per row, floors 1 to 3.
+    """
+    _, phi = solve_eigen_batch(theta, masses)
+    return np.all(mac(np.swapaxes(phi, 1, 2), phi_meas) >= mac_min, axis=1)
+
+
+def tmcmc(logl_fn, lo, hi, ns=1000, beta=0.2, seed=42, support=None, steps=3):
     """
     Transitional Markov Chain Monte Carlo.
     Samples from p_j(theta) ~ L(theta)^pj * prior(theta),
     with pj increasing from 0 to 1 across stages.
+    The prior is uniform in the box lo..hi, cut to support(theta) if given.
+    logl_fn and support take all samples at once, shape (ns, nd).
     """
     rng = np.random.default_rng(seed)
-    nd = len(lo)
     lo, hi = np.asarray(lo, float), np.asarray(hi, float)
-    theta = rng.uniform(lo, hi, size=(ns, nd))
+    nd = len(lo)
+
+    def inside(x):
+        ok = np.all((x >= lo) & (x <= hi), axis=1)
+        if support is not None and ok.any():
+            ok[ok] = support(x[ok])
+        return ok
+
+    # prior samples by rejection
+    theta = np.empty((0, nd))
+    for _ in range(1000):
+        x = rng.uniform(lo, hi, size=(10 * ns, nd))
+        theta = np.vstack([theta, x[inside(x)]])[:ns]
+        if len(theta) == ns:
+            break
+    else:
+        raise RuntimeError("the prior support is almost empty, check MAC_MIN and the bounds")
+
+    logL = logl_fn(theta)
     pj = 0.0
     stages = []
     while pj < 1.0:
-        logL = np.array([logl_fn(t) for t in theta])
         # find next tempering parameter by bisection
         def covw(dp):
-            lw = dp * logL - np.max(dp * logL)
-            w = np.exp(lw)
+            w = np.exp(dp * (logL - logL.max()))
             return np.std(w) / np.mean(w) - 1.0
         lp, hp = 0.0, 1.0 - pj
         if covw(hp) <= 0:
@@ -58,37 +90,33 @@ def tmcmc(logl_fn, lo, hi, ns=1000, beta=0.2, seed=42):
                 else: lp = mid
             pj1 = pj + lp
         # importance weights
-        logw = (pj1 - pj) * logL
-        w = np.exp(logw - np.max(logw))
+        w = np.exp((pj1 - pj) * (logL - logL.max()))
         wn = w / np.sum(w)
         # weighted covariance for the proposal
-        mu = np.sum(wn[:, None] * theta, axis=0)
-        diff = theta - mu
-        cov = sum(wn[i] * np.outer(diff[i], diff[i]) for i in range(ns))
-        pc = beta**2 * cov + 1e-10 * np.eye(nd)
-        # resample and run MH chains
+        diff = theta - wn @ theta
+        cov = beta**2 * (wn[:, None] * diff).T @ diff + 1e-10 * np.eye(nd)
+        chol = np.linalg.cholesky(cov)
+        # resample and run one Metropolis chain per sample
         idx = rng.choice(ns, size=ns, replace=True, p=wn)
-        tn = np.empty((ns, nd))
+        theta, logL = theta[idx], logL[idx]
         acc = 0
-        for i in range(ns):
-            cur = theta[idx[i]].copy()
-            lc = pj1 * logl_fn(cur)
-            for _ in range(3):
-                cand = cur + rng.multivariate_normal(np.zeros(nd), pc)
-                if np.all(cand >= lo) and np.all(cand <= hi):
-                    la = pj1 * logl_fn(cand)
-                    if np.log(rng.random()) < (la - lc):
-                        cur = cand; lc = la; acc += 1
-            tn[i] = cur
-        ar = acc / (ns * 3)
-        km = np.mean(tn, axis=0)
-        ks = np.std(tn, axis=0)
-        stages.append({'p': pj1, 'mean': km.copy(), 'std': ks.copy(), 'acc': ar})
+        for _ in range(steps):
+            cand = theta + rng.standard_normal((ns, nd)) @ chol.T
+            ok = inside(cand)
+            lc = np.full(ns, -np.inf)
+            if ok.any():
+                lc[ok] = logl_fn(cand[ok])
+            take = np.log(rng.random(ns)) < pj1 * (lc - logL)
+            theta = np.where(take[:, None], cand, theta)
+            logL = np.where(take, lc, logL)
+            acc += take.sum()
+        ar = acc / (ns * steps)
+        km, ks = theta.mean(axis=0), theta.std(axis=0)
+        stages.append({'p': pj1, 'mean': km, 'std': ks, 'acc': ar})
         print(f"  stage {len(stages):>2d}: p = {pj1:.4f}, "
               f"k = [{km[0]:.0f}, {km[1]:.0f}, {km[2]:.0f}], "
               f"std = [{ks[0]:.0f}, {ks[1]:.0f}, {ks[2]:.0f}], "
               f"acc = {ar:.1%}")
-        theta = tn
         pj = pj1
     return theta, stages
 
@@ -97,31 +125,27 @@ def tmcmc(logl_fn, lo, hi, ns=1000, beta=0.2, seed=42):
 
 def plot_prior_posterior(samples, k_lo, k_hi, k_base, fname):
     """
-    Prior and posterior on the same axes for each parameter.
-    Uniform prior shown as a flat PDF line, posterior as a histogram.
-    This is the standard representation in BMU literature (Lye et al., 2021).
+    Posterior histogram with the uniform prior and the geometric k_ref.
+    The posterior is hundreds of times narrower than the prior, so the axes show
+    the range around the posterior and k_ref; the prior range is in the legend.
     """
     fig, axes = plt.subplots(1, 3, figsize=(14, 4.5))
     labels = ['k1 (bottom storey)', 'k2 (middle storey)', 'k3 (top storey)']
-    prior_height = 1.0 / (k_hi - k_lo)
     for i, ax in enumerate(axes):
-        # posterior histogram
-        ax.hist(samples[:, i], bins=40, density=True, alpha=0.6,
-                color='C3', edgecolor='0.4', lw=0.4, label='Posterior', zorder=3)
-        # uniform prior as a flat line
-        xp = [k_lo, k_lo, k_hi, k_hi]
-        yp = [0, prior_height, prior_height, 0]
-        ax.plot(xp, yp, color='C0', lw=1.5, label='Prior (uniform)', zorder=2)
-        # analytical reference
-        ax.axvline(k_base[i], color='0.4', ls=':', lw=1,
-                   label=f'Analytical k_ref = {k_base[i]:,.0f}', zorder=1)
-        # posterior mean
-        m = np.mean(samples[:, i])
-        ax.axvline(m, color='C3', ls='-', lw=1.2,
-                   label=f'Posterior mean = {m:,.0f}', zorder=4)
+        x = samples[:, i]
+        m = np.mean(x)
+        ax.hist(x, bins=40, density=True, alpha=0.6, color='C3', edgecolor='0.4', lw=0.4,
+                label='Posterior', zorder=3)
+        ax.axhline(1.0 / (k_hi - k_lo), color='C0', lw=1.5, zorder=2,
+                   label=f'Prior, uniform {k_lo:,.0f} to {k_hi:,.0f}')
+        ax.axvline(k_base[i], color='0.4', ls=':', lw=1, zorder=1,
+                   label=f'Geometry, k_ref = {k_base[i]:,.0f}')
+        ax.axvline(m, color='C3', lw=1.2, label=f'Posterior mean = {m:,.0f}', zorder=4)
+        lo, hi = min(x.min(), k_base[i]), max(x.max(), k_base[i])
+        ax.set_xlim(lo - 0.1 * (hi - lo), hi + 0.1 * (hi - lo))
         ax.set_xlabel(f'{labels[i]} (N/m)')
         ax.set_ylabel('Probability density')
-        ax.legend(fontsize=7, loc='upper right')
+        ax.legend(fontsize=7)
         ax.set_title(labels[i], fontsize=11)
     plt.suptitle('Prior and posterior distributions', fontsize=12)
     plt.tight_layout()

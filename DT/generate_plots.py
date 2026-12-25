@@ -1,56 +1,38 @@
 """
-Generates the detailed amplitude and PSD plots per test per floor.
-Run separately from the main pipeline because these take a few minutes.
-Usage: python generate_plots.py
+Amplitude spectrum and PSD of every record and channel, full length.
+Not part of the main pipeline. Usage: python generate_plots.py
 """
-import numpy as np, os, matplotlib; matplotlib.use('Agg')
+import os
+import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-from config import *
-from signal_processing import load_sheet, fft_amp, psd, top_peaks
+from config import SAMPLING_RATE, SESSIONS
+from signal_processing import fft_amp, load_session, psd
 
 plt.rcParams.update({
     'font.family': 'serif', 'font.size': 10, 'axes.labelsize': 11,
     'savefig.dpi': 300, 'lines.linewidth': 0.6, 'axes.grid': True,
     'grid.alpha': 0.25,
 })
-fs = SAMPLING_RATE
+CHANNELS = ['Table', 'Floor 1', 'Floor 2', 'Floor 3']
 
-for sl, sf, ss in [('S1', SESSION_1_FILE, S1_SHEETS),
-                    ('S2', SESSION_2_FILE, S2_SHEETS)]:
-    for key, sn in ss.items():
-        try:
-            t, c1, c2, c3 = load_sheet(sf, sn)
-            dur = len(c1) / fs
-            for spec in ['amplitude', 'psd']:
-                folder = f'output/{spec}/{sl}_{key}'
-                os.makedirs(folder, exist_ok=True)
-                for fi, (ch, fl) in enumerate(zip([c1,c2,c3],
-                                                   ['Floor 1','Floor 2','Floor 3'])):
-                    fig, ax = plt.subplots(figsize=(10, 4))
-                    if spec == 'amplitude':
-                        f, y = fft_amp(ch, fs)
-                        ax.plot(f, y, color='0.2', lw=0.6)
-                        ax.set_ylim(bottom=0)
-                        ax.set_ylabel('Amplitude (a.u.)')
-                    else:
-                        f, y = psd(ch, fs)
-                        ax.semilogy(f, y, color='0.2', lw=0.6)
-                        ax.set_ylabel('PSD')
-                    ax.set_xlim([3, 38])
-                    ax.set_xlabel('Frequency (Hz)')
-                    ax.set_title(f'{sl} {sn.strip()}, {fl} ({dur:.0f} s)', fontsize=10)
-                    pf, _ = top_peaks(f, y if spec == 'amplitude' else np.sqrt(y), n=3)
-                    for fp in pf:
-                        if not np.isnan(fp):
-                            idx = np.argmin(np.abs(f - fp))
-                            ax.plot(fp, y[idx], 'o', color='C3', ms=4, zorder=5)
-                            ax.annotate(f'{fp:.2f}', (fp, y[idx]), xytext=(5, -10),
-                                        textcoords='offset points', fontsize=8, color='C3')
-                    plt.tight_layout()
-                    plt.savefig(f'{folder}/floor{fi+1}.png', dpi=300)
-                    plt.close()
-            print(f"  {sl} {sn.strip()}")
-        except Exception as e:
-            print(f"  {sl} {key}: skip ({e})")
-
-print("done")
+for date in SESSIONS:
+    for name, a in load_session(date).items():
+        for spec, func, label in [('amplitude', fft_amp, 'Amplitude (a.u.)'), ('psd', psd, 'PSD')]:
+            folder = f'output/{spec}'
+            os.makedirs(folder, exist_ok=True)
+            fig, axes = plt.subplots(4, 1, figsize=(10, 9), sharex=True)
+            for j, ax in enumerate(axes):
+                f, y = func(a[:, j + 1], SAMPLING_RATE)
+                if spec == 'amplitude':
+                    ax.plot(f, y, color='0.2')
+                    ax.set_ylim(bottom=0)
+                else:
+                    ax.semilogy(f[1:], y[1:], color='0.2')
+                ax.set_ylabel(f'{CHANNELS[j]}\n{label}', fontsize=9)
+            axes[0].set_xlim([1, 38])
+            axes[0].set_title(f'{date} {name} ({len(a) / SAMPLING_RATE:.0f} s)', fontsize=10)
+            axes[-1].set_xlabel('Frequency (Hz)')
+            fig.tight_layout()
+            fig.savefig(f'{folder}/{date}_{name}.png')
+            plt.close(fig)
+        print(f"  {date} {name}")

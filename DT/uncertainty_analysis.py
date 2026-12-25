@@ -61,28 +61,18 @@ def sensitivity(nom, tols):
     return results, f_nom, k_nom
 
 
-def plot_budget(k_post_std, k_mc_std, fname):
-    """Uncertainty budget: BMU vs geometric vs combined."""
-    fig, ax = plt.subplots(figsize=(9, 4.5))
-    x = np.arange(3); w = 0.22
-    labels = ['k1 (bottom)', 'k2 (middle)', 'k3 (top)']
-    combined = np.sqrt(k_post_std**2 + k_mc_std**2)
-    b1 = ax.bar(x - w, k_post_std, w, label='BMU posterior (frequency noise)',
-                color='C0', edgecolor='0.2')
-    b2 = ax.bar(x, k_mc_std, w, label='Geometric MC (measurement tolerances)',
-                color='C1', edgecolor='0.2')
-    b3 = ax.bar(x + w, combined, w, label='Combined (RSS)',
-                color='C3', edgecolor='0.2')
-    ax.set_xticks(x); ax.set_xticklabels(labels)
-    ax.set_ylabel('Uncertainty, std (N/m)')
-    ax.set_title('Uncertainty budget by source')
+def plot_spread(k_post_std, k_mc_std, fname):
+    """Posterior spread and spread of the geometric k_ref, two separate quantities."""
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    x = np.arange(3); w = 0.3
+    for dx, v, c, label in [(-w/2, k_post_std, 'C0', 'Posterior (frequency uncertainty)'),
+                            (w/2, k_mc_std, 'C1', 'k_ref from geometry (measurement tolerances)')]:
+        for b in ax.bar(x + dx, v, w, color=c, edgecolor='0.2', label=label):
+            ax.annotate(f'{b.get_height():,.0f}', (b.get_x() + b.get_width()/2, b.get_height()),
+                        xytext=(0, 3), textcoords='offset points', ha='center', fontsize=8)
+    ax.set_xticks(x); ax.set_xticklabels(['k1 (bottom)', 'k2 (middle)', 'k3 (top)'])
+    ax.set_ylabel('Standard deviation (N/m)')
     ax.legend(fontsize=8)
-    for bars in [b1, b2, b3]:
-        for b in bars:
-            ax.annotate(f'{b.get_height():,.0f}',
-                        (b.get_x() + b.get_width()/2, b.get_height()),
-                        xytext=(0, 3), textcoords='offset points',
-                        ha='center', fontsize=7)
     plt.tight_layout()
     plt.savefig(os.path.join(FD, fname), dpi=300)
     plt.close()
