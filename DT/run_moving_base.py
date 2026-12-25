@@ -12,14 +12,20 @@ import numpy as np
 import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from scipy.optimize import fsolve, least_squares
-from config import MASSES
-from base_model import REF, solve_moving_base, solve_with_table
+from base_model import REF, solve_moving_base, solve_with_table, stiffness
 from base_updating import MODELS, fit, joint_fit, pack, posterior, summary
 
-DATA = 'data/early_decay_modes.csv'
+DATA = 'data/early_decay_modes.csv'                 # audit of 24 Dec 2026
+DATA_2 = 'data/storey_balance_modes.csv'            # second, independent fit
+EARTHQUAKE = 'data/storey_balance_eq.csv'           # storey force / drift by band
 FIG = 'figures'
 # floor mid-planes above the table, m. From the drawings, not checked on the frame
 HEIGHTS = [0.1970, 0.3748, 0.5526]
+# Floor mass, kg. 5.36 is written on the plates and is the bare plate. Added:
+# columns 124 g each, clamps 0.21 and sensor 0.175 (the last two are estimates)
+PLATE = 5.36
+MASSES = PLATE + 4 * 0.1239 / 22 * np.array([7, 7, 4]) + 0.21 + 0.175
+GAIN_2 = np.array([0.955, 1.024, 1.028])    # floor gains for DATA_2
 SD_GAIN = 0.01      # relative sensor gain
 TOL_F = 0.0015      # smallest relative error given to a frequency
 TOL_U = 0.004       # smallest error given to an amplitude ratio
@@ -41,6 +47,25 @@ def load(path=DATA):
         r['p'] = complex(r['base_re'], r['base_im'])
         r['u'] = np.array([complex(r[f'u{i}_re'], r[f'u{i}_im'])
                            for i in (1, 2, 3)])
+    return rows
+
+
+def load_second(path=DATA_2):
+    """Modal values identified again from the raw records, same format."""
+    rows = []
+    with open(path, newline='') as f:
+        for r in csv.DictReader(f):
+            n = int(r['mode']) - 1
+            a = np.array([complex(float(r[f'phi{i}']), float(r[f'im{i}']))
+                          for i in range(4)])
+            a[1:] /= GAIN_2
+            a /= a[1 + REF[n]]
+            rows.append({'session': 'dec' if r['state'] == 'Dec' else 'jan',
+                         'rep': float(r['rep']), 'test': r['test'],
+                         'mode': n + 1, 'f': float(r['f_hz']),
+                         'zeta': float(r['zeta_pct']) / 100,
+                         'clipped': float(r['clipped']),
+                         'amp': float(r['amplitude']), 'p': a[0], 'u': a[1:]})
     return rows
 
 
@@ -113,7 +138,7 @@ def fit_table(states, k_all, c_all):
                        for d, k, c in zip(states, k_all, c_all)]
 
 
-def report(name, d, n_samples=4000):
+def report(name, d, n_samples=2000):
     """Fit all model classes to one state and print the comparison."""
     print(f'\n{name}: f = {d["f"].round(3)} Hz')
     print(f'  table / largest floor = {d["p"].round(4)}')
@@ -150,9 +175,9 @@ def report(name, d, n_samples=4000):
     return out
 
 
-def compare_jointly(states):
+def compare_jointly(states, label):
     """All states at once, extra parameters shared between the states."""
-    print('\nAll states together, extra parameters shared')
+    print(f'\nAll states together, {label}')
     out = {}
     for model in MODELS:
         r = out[model] = joint_fit(model, states)
@@ -161,18 +186,65 @@ def compare_jointly(states):
         print(f'  {model:11s} chi2 {r["chi2"]:7.1f}  dof {r["dof"]}  '
               f'p = {r["p"]:.1e}   ' + '  |  '.join(
                   ' '.join(f'{v:5.1f}' for v in k) for k in r['k'] / 1e3)
+              + '   k3/k1 ' + ' '.join(f'{k[2] / k[0]:.2f}' for k in r['k'])
               + f'   {extra}')
+    return out
+
+
+def apparent_stiffness(k, f, c_rock=0.0, b=0.0):
+    """
+    Storey force / drift that the model shows at frequency f when the table
+    shakes the frame. Equals k only if the base does not rotate and b = 0.
+    A loss factor of 1.2 % keeps the solution finite at resonance.
+    """
+    F = np.linalg.inv(stiffness(k * (f / 20.0)**b)) * (1 - 0.012j)
+    F = F + c_rock * np.outer(HEIGHTS, HEIGHTS)
+    w2 = (2 * np.pi * f)**2
+    u = np.linalg.solve(np.eye(3) - w2 * F @ np.diag(MASSES), np.ones(3))
+    shear = np.cumsum((MASSES * w2 * u)[::-1])[::-1]
+    return np.real(shear / np.diff(np.r_[1.0, u]))
+
+
+def earthquake_check(path=EARTHQUAKE, min_coherence=0.95):
+    """
+    The same question asked to the earthquake records, which were not used
+    above: does force / drift depend on the frequency band, and how?
+    """
+    with open(path, newline='') as fh:
+        rows = [(('Dec', 'Jan1', 'Jan2').index(r['state']),
+                 int(r['storey']) - 1, (float(r['f_lo']) + float(r['f_hi'])) / 2,
+                 float(r['k_apparent'])) for r in csv.DictReader(fh)
+                if float(r['coherence']) >= min_coherence]
+    print(f'\nEarthquake records, {len(rows)} band values, k in kN/m')
+    out = {}
+    for lab, n_x in (('table', 0), ('table+rock', 1), ('table+freq', 1)):
+        def res(x):
+            k = x[:9].reshape(3, 3) * 1e4
+            kw = {'table+rock': {'c_rock': x[-1] * 5e-6},
+                  'table+freq': {'b': x[-1] * 0.05}}.get(lab, {})
+            cache = {(i, f): apparent_stiffness(k[i], f, **kw)
+                     for i, _, f, _ in rows}
+            return [cache[i, f][j] / ka - 1 for i, j, f, ka in rows]
+        r = least_squares(res, np.r_[np.full(9, 6.4), [1.0] * n_x])
+        sd = np.sqrt(2 * r.cost / (len(rows) - 9 - n_x))
+        k = out[lab] = r.x[:9].reshape(3, 3) * 10
+        extra = {'table+rock': f'c_rock={r.x[-1] * 5e-6:.2g}',
+                 'table+freq': f'b={r.x[-1] * 0.05:.3f}'}.get(lab, '')
+        print(f'  {lab:11s} scatter {100 * sd:.1f} %   ' + '  |  '.join(
+            ' '.join(f'{v:5.1f}' for v in q) for q in k)
+            + '   k3/k1 ' + ' '.join(f'{q[2] / q[0]:.2f}' for q in k)
+            + f'   {extra}')
     return out
 
 
 def sensitivity(rows, model='table+rock'):
     """Change one assumption at a time and refit."""
-    m = np.array(MASSES)
     tests = ['Free Vibration', '1st Frequency', '2nd Frequency', 'Impact Test']
     cases = {'reference': {}, 'tolerances x 2': {'tol': 2.0},
              'tolerances x 0.5': {'tol': 0.5}, 'gain sd 2 %': {'sd_gain': 0.02},
              'heights -5 %': {'heights': np.array(HEIGHTS) * 0.95},
-             'column mass added': {'masses': m + [0.28, 0.27, 0.20]},
+             'bare plates 5.36 kg': {'masses': np.full(3, PLATE)},
+             'floor 1 lighter by 2 %': {'masses': MASSES * [0.98, 1, 1]},
              'amplitude > 0.2': {'min_amp': 0.2}}
     cases.update({f'without {t}': {'skip': t} for t in tests})
     print(f'\nSensitivity of {model}, k1 k2 k3 in kN/m')
@@ -190,7 +262,8 @@ def sensitivity(rows, model='table+rock'):
 def plot(results, joint, fname='moving_base_stiffness.png'):
     """
     k1, k2, k3 of every state: as in the dissertation, with the measured table
-    motion, and the range of the three table+ classes when shapes are added.
+    motion, and the range of three table+ classes when shapes are added. The
+    class table+mass is left out: the weights do not support its mass ratio.
     """
     ink, muted = '#191919', '#666666'
     lines = [('3 freq., fixed', '3 frequencies, fixed base (dissertation)',
@@ -201,17 +274,17 @@ def plot(results, joint, fname='moving_base_stiffness.png'):
     x = np.arange(3)
     for i, (ax, (name, out)) in enumerate(zip(axes, results.items())):
         k = np.array([joint[m]['k'][i] for m in
-                      ('table+rock', 'table+soft', 'table+mass')]) / 1e3
+                      ('table+rock', 'table+soft', 'table+freq')]) / 1e3
         ax.vlines(x + 0.17, k.min(0), k.max(0), color='#f47230', lw=8,
-                  zorder=2, label='table motion + mode shapes, '
-                                  'range of three model classes')
+                  zorder=2, label='table motion and mode shapes, 3 classes')
         for key, lab, col, mk in lines:
             ax.plot(x, out[key] / 1e3, color=col, marker=mk, ms=8, lw=2,
                     mec='white', mew=1.5, label=lab, zorder=3)
         for a, v in enumerate(out['3 freq., fixed'] / 1e3):
             ax.annotate(f'{v:.1f}', (a, v), xytext=(0, 9 if a == 2 else -17),
                         textcoords='offset points', ha='center', color=muted,
-                        fontsize=9)
+                        fontsize=9, zorder=1.9,
+                        bbox=dict(fc='white', ec='none', pad=1))
         ax.set_title(name, fontsize=11, loc='left', color=ink)
         ax.set_xticks(x, ['k1\nbottom', 'k2', 'k3\ntop'])
         ax.set_xlim(-0.4, 2.4)
@@ -220,7 +293,7 @@ def plot(results, joint, fname='moving_base_stiffness.png'):
         ax.spines[['top', 'right', 'left']].set_visible(False)
         ax.spines['bottom'].set_color('#bdbdbd')
         ax.tick_params(length=0, colors=muted)
-    axes[0].set_ylim(46, 72)
+    axes[0].set_ylim(51, 78)
     axes[0].set_ylabel('storey stiffness, kN/m', color=muted)
     fig.legend(*axes[0].get_legend_handles_labels(), loc='lower center',
                ncol=3, frameon=False, fontsize=9)
@@ -243,8 +316,12 @@ def main():
         print(f'  {name:14s} f predicted / measured - 1 = '
               f'{(100 * (f / d["f"] - 1)).round(1)} %,  '
               f'damping {(100 * z).round(2)} %')
-    joint = compare_jointly(list(states.values()))
-    for model in ('table+rock', 'table+mass'):
+    joint = compare_jointly(list(states.values()), 'first data set')
+    second = load_second()
+    compare_jointly([state_data(second, *s, sd_gain=0.005)
+                     for s in STATES.values()], 'second data set')
+    earthquake_check()
+    for model in ('table+rock', 'table+freq'):
         sensitivity(rows, model)
     plot(results, joint)
     return states, results, joint

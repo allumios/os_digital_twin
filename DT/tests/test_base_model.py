@@ -141,6 +141,26 @@ def test_joint_fit_finds_a_shared_mass_ratio():
     assert np.allclose(r['k'][:, 0], [6.0e4, 5.6e4], rtol=1e-3)
 
 
+def test_frequency_dependence_is_recovered():
+    # each mode sees its own stiffness, k = k20 * (f / 20)^b
+    f, u = np.zeros(3), np.zeros((3, 3))
+    for n, fn in enumerate((7.1, 20.9, 30.4)):
+        g, _, v = solve_moving_base(K * (fn / 20)**0.04, M, P)
+        f[n], u[:, n] = g[n], v[:, n].real
+    r = fit('table+freq', {**synthetic(), 'y': pack(f, u)})
+    assert np.allclose(r['theta'][:3], K, rtol=1e-4)
+    assert r['theta'][3] == pytest.approx(0.04, abs=1e-4)
+
+
+def test_apparent_stiffness():
+    from run_moving_base import apparent_stiffness
+    for f in (4.0, 15.0, 28.0):
+        assert np.allclose(apparent_stiffness(K, f), K, rtol=2e-3)
+    # rotation of the base lowers force / drift most at low frequency
+    low, high = (apparent_stiffness(K, f, c_rock=6e-6)[2] for f in (4.0, 28.0))
+    assert low < 0.99 * K[2] and low < high
+
+
 def test_all_model_classes_run():
     for name in MODELS:
         assert np.isfinite(fit(name, synthetic(seed=2))['chi2'])

@@ -3,18 +3,20 @@ Updating of the storey stiffnesses with a moving base.
 
 Data for one state of the frame: three frequencies and six floor-to-floor
 amplitude ratios from the early free decay (9 values), plus the measured table
-motion in each mode. Six model classes are compared on the same data:
+motion in each mode. Seven model classes are compared on the same data:
 
     fixed        k1 k2 k3                 base does not move (dissertation)
     table        k1 k2 k3                 measured table translation
     table+rock   k1 k2 k3 c_rock          and a small rotation of the base
     table+soft   k1 k2 k3 s               and all storeys softer by s in mode 1
                                           only, cause left open
+    table+freq   k1 k2 k3 b               and stiffness that grows with
+                                          frequency, k = k20 * (f / 20 Hz)^b
     table+mass   k1 k2 k3 r2 r3           and unequal floor masses,
                                           r2 = m2/m1, r3 = m3/m1
     fixed+mass   k1 k2 k3 r2 r3           base fixed, floor masses unequal
 
-The three table+ classes are rival explanations of what the measured table
+The four table+ classes are rival explanations of what the measured table
 motion leaves over. fixed+mass is a rival of the moving base itself.
 """
 import numpy as np
@@ -28,6 +30,7 @@ PRIOR = {
     'k1': (20e3, 150e3), 'k2': (20e3, 150e3), 'k3': (20e3, 150e3),
     'c_rock': (0.0, 20e-6),           # rad / (N m)
     's': (-0.10, 0.10),               # relative softening in mode 1
+    'b': (-0.10, 0.15),               # exponent of the frequency dependence
     'r2': (0.8, 1.25), 'r3': (0.8, 1.25),   # m2/m1, m3/m1
 }
 MODELS = {
@@ -35,10 +38,12 @@ MODELS = {
     'table':      ['k1', 'k2', 'k3'],
     'table+rock': ['k1', 'k2', 'k3', 'c_rock'],
     'table+soft': ['k1', 'k2', 'k3', 's'],
+    'table+freq': ['k1', 'k2', 'k3', 'b'],
     'table+mass': ['k1', 'k2', 'k3', 'r2', 'r3'],
     'fixed+mass': ['k1', 'k2', 'k3', 'r2', 'r3'],
 }
-START = {'k1': 57e3, 'k2': 57e3, 'k3': 57e3, 'c_rock': 2e-6, 's': 0.0,
+F_NOMINAL = np.array([7.1, 20.9, 30.4])     # Hz, only for the class table+freq
+START = {'k1': 57e3, 'k2': 57e3, 'k3': 57e3, 'c_rock': 2e-6, 's': 0.0, 'b': 0.0,
          'r2': 1.0, 'r3': 1.0}
 
 
@@ -60,9 +65,11 @@ def predict(model, theta, base_ratio, masses, heights, gain=(1, 1, 1)):
         p = np.zeros(3)
     c = par.get('c_rock', 0.0)
     f, _, u = solve_moving_base(k, m, p, heights, c)
-    if 's' in par:
-        fs, _, us = solve_moving_base(k * (1 - par['s']), m, p, heights, c)
-        f[0], u[:, 0] = fs[0], us[:, 0]
+    factor = (F_NOMINAL / 20.0)**par.get('b', 0.0)
+    factor[0] -= par.get('s', 0.0)
+    for n in np.flatnonzero(factor != 1.0):     # own stiffness in each mode
+        fn, _, un = solve_moving_base(k * factor[n], m, p, heights, c)
+        f[n], u[:, n] = fn[n], un[:, n]
     u = np.real(u) * g[:, None]
     return pack(f, u / u[REF, range(3)])
 
