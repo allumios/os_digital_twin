@@ -1,0 +1,8 @@
+state,test,rep,range,g1,g2,g3
+Jan1,Free Vibration,1,2 Hz,0.9531,1.0233,1.0268
+Jan2,Free Vibration,2,2 Hz,0.9546,1.0247,1.0281
+Jan1,EQ,1,1-3 Hz,0.9534,1.023,1.0267
+Jan2,EQ,2,1-3 Hz,0.956,1.0273,1.0301
+Dec,Free Vibration,1,2 Hz,0.9565,1.0241,1.0295
+Dec,Free Vibration,2,2 Hz,0.9555,1.0237,1.0284
+Dec,EQ,1,1-3 Hz,0.9531,1.0215,1.0253
