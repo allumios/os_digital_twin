@@ -8,7 +8,7 @@ original pipeline is not changed.
 ```bash
 cd DT
 python run_moving_base.py      # results below, under a minute
-python -m pytest tests         # 19 checks, about 10 s
+python -m pytest tests         # 20 checks, about 10 s
 ```
 
 | File | Content |
@@ -16,8 +16,8 @@ python -m pytest tests         # 19 checks, about 10 s
 | `base_model.py` | forward model: measured base motion, base rotation, table as a degree of freedom |
 | `base_updating.py` | likelihood with frequencies and mode shapes, seven model classes, evidence |
 | `run_moving_base.py` | comparison for the three states of the frame, earthquake check, sensitivity, figure |
-| `data/early_decay_modes.csv` | modal values of 16 records, early free decay |
-| `data/storey_balance_modes.csv` | the same records identified again with another routine |
+| `data/identified_modes.csv` | modal values of 19 records, early free decay, output of the revised signal processing |
+| `data/storey_balance_modes.csv` | the same records identified with another routine |
 | `data/storey_balance_eq.csv` | storey force / drift by frequency band, earthquake records |
 
 ## Model
@@ -54,49 +54,69 @@ Stiffness k1 / k2 / k3 in kN/m.
 
 | | Dec | Jan, repeat 1 | Jan, repeat 2 |
 | --- | --- | --- | --- |
-| 3 frequencies, fixed base | 56.9 / 64.2 / 73.3 | 56.2 / 61.2 / 74.7 | 54.3 / 60.8 / 74.9 |
-| 3 frequencies, measured table motion | 60.4 / 67.0 / 68.8 | 59.0 / 64.7 / 69.8 | 56.8 / 64.6 / 69.8 |
-| with shapes, `table+rock` | 65.6 / 68.1 / 65.6 | 64.0 / 66.8 / 65.7 | 61.2 / 67.0 / 65.8 |
-| with shapes, `table+soft` | 65.8 / 67.9 / 65.4 | 64.5 / 66.5 / 65.5 | 61.7 / 66.8 / 65.6 |
-| with shapes, `table+freq` | 66.0 / 66.5 / 64.9 | 64.5 / 65.2 / 64.9 | 61.8 / 65.4 / 65.0 |
+| 3 frequencies, fixed base | 56.9 / 64.3 / 73.2 | 56.2 / 61.3 / 74.7 | 54.3 / 60.8 / 74.9 |
+| 3 frequencies, measured table motion | 60.1 / 66.9 / 69.1 | 58.8 / 64.6 / 70.0 | 56.7 / 64.4 / 70.1 |
+| with shapes, `table+rock` | 65.6 / 68.1 / 65.5 | 64.4 / 66.7 / 65.7 | 61.8 / 66.7 / 65.8 |
+| with shapes, `table+soft` | 65.9 / 68.0 / 65.3 | 64.5 / 66.7 / 65.5 | 62.0 / 66.6 / 65.6 |
+| with shapes, `table+freq` | 66.1 / 66.5 / 64.8 | 64.8 / 65.2 / 65.0 | 62.3 / 65.2 / 65.0 |
+| with shapes, `table+mass` | 63.9 / 69.9 / 69.7 | 62.6 / 68.5 / 69.9 | 60.1 / 68.5 / 70.0 |
 
 Ratio k3 / k1:
 
 | | Dec | Jan, repeat 1 | Jan, repeat 2 |
 | --- | --- | --- | --- |
 | 3 frequencies, fixed base | 1.29 | 1.33 | 1.38 |
-| 3 frequencies, measured table motion | 1.14 | 1.18 | 1.23 |
-| with shapes, three classes above | 0.98 to 1.00 | 1.01 to 1.03 | 1.05 to 1.07 |
+| 3 frequencies, measured table motion | 1.15 | 1.19 | 1.24 |
+| with shapes, equal masses (three classes) | 0.98 to 1.00 | 1.00 to 1.02 | 1.04 to 1.06 |
+| with shapes, `table+mass` | 1.09 | 1.12 | 1.16 |
 
-Joint fits, all states at once with shared extra parameters. The second data set
-was identified separately from the same raw records (sensor gain 0.5 %).
+Joint fits, all states at once with shared extra parameters, χ² and p-value. The
+result depends on how well the sensor gains are known, so both cases are shown.
 
-| Class | Extra parameters | χ² / dof, p, first set | χ² / dof, p, second set |
-| --- | --- | --- | --- |
-| `fixed` | none | 1383 / 18, 0 | 1349 / 18, 0 |
-| `table` | none | 299 / 18, 0 | 269 / 18, 0 |
-| `fixed+mass` | m2/m1 = 1.09, m3/m1 = 1.11 | 47 / 16, 7·10⁻⁵ | 88 / 16, 0 |
-| `table+rock` | c_rock = 7.7·10⁻⁶ rad/(N m) | 43 / 17, 5·10⁻⁴ | 41 / 17, 1·10⁻³ |
-| `table+freq` | b = 0.041 | 30 / 17, 0.03 | 28 / 17, 0.04 |
-| `table+soft` | mode 1 softer by 5 % | 22 / 17, 0.17 | 24 / 17, 0.11 |
-| `table+mass` | m2/m1 = 1.05, m3/m1 = 1.07 | 15 / 16, 0.49 | 38 / 16, 1·10⁻³ |
+| Class | Extra parameters | dof | gain 1 % | gain 0.5 % | gain 0.5 %, other routine |
+| --- | --- | --- | --- | --- | --- |
+| `fixed` | none | 18 | 1394, 0 | 1415, 0 | 1349, 0 |
+| `table` | none | 18 | 191, 0 | 199, 0 | 269, 0 |
+| `fixed+mass` | m2/m1 = 1.09, m3/m1 = 1.12 | 16 | 49, 4·10⁻⁵ | 96, 0 | 88, 0 |
+| `table+rock` | c_rock = 7.6·10⁻⁶ rad/(N m) | 17 | 33, 0.01 | 41, 0.001 | 41, 0.001 |
+| `table+freq` | b = 0.041 | 17 | 22, 0.17 | 30, 0.03 | 28, 0.04 |
+| `table+soft` | mode 1 softer by 6 % | 17 | 18, 0.40 | 28, 0.05 | 24, 0.11 |
+| `table+mass` | m2/m1 = 1.05, m3/m1 = 1.07 | 16 | 21, 0.19 | 42, 4·10⁻⁴ | 38, 0.001 |
 
-- The measured table motion alone closes 37 to 49 % of the gap between k1 and
-  k3.
-- With the mode shapes added, k1 and k3 agree within 3 % in December and in the
-  first January repeat. In the second repeat 4 to 7 % is left. It comes from k1,
-  which falls by 5 to 7 % from December, while k3 stays within 0.5 %.
-- Mode 1 needs about 5 % less stiffness than modes 2 and 3. `table+soft` states
-  this without explaining it. The cause is not identified.
-- `table+mass` fits the first set best, but not the second one, and its mass
-  ratio is not supported by the weights (at most about 1.04). It is kept in the
-  comparison and not used in the result.
+- The measured table motion alone closes 35 to 45 % of the gap between k1 and k3.
+- With the mode shapes and equal floor masses, k1 and k3 agree within 2 % in
+  December and in the first January repeat. In the second repeat 4 to 6 % is
+  left. It comes from k1, which falls by 5 to 6 % from December, while k3 stays
+  within 0.5 % and k2 falls by about 2 %.
+- This depends on the floor masses. With gains known to 1 % the modal data alone
+  do not exclude `table+mass`, where k3 / k1 stays at 1.09 to 1.16. The class
+  fails if the gains are known to 0.5 %, and the known weights allow a ratio of
+  at most about 1.04. Weighing floors 1 and 3 settles it.
+- With equal masses, mode 1 needs 5 to 6 % less stiffness than modes 2 and 3.
+  `table+soft` states this without explaining it. The cause is not identified.
 - Independent check of the damping: it is not used in any fit. The measured table
-  motion alone gives ζ1 = 2.7 to 2.8 % (± 0.2 to 0.4), the records give 2.6 to
-  2.7 %. The table therefore takes nearly all of the mode 1 damping.
-- As a degree of freedom the table behaves like 68 kg on 0.45 MN/m with a damper
-  of 11 kN s/m. With k from `table+rock` this gives f1 within 0.8 % and f2, f3
-  within 0.2 %. It is a first approximation, one table for all states.
+  motion alone gives ζ1 = 2.6 % (± 0.2 to 0.4), the records give 2.6 to 2.7 %.
+  The table therefore takes nearly all of the mode 1 damping.
+- As a degree of freedom the table behaves like 64 kg on 0.46 MN/m with a damper
+  of 12 kN s/m. With k from `table+rock` this gives f1 within 1.1 % and f2, f3
+  within 0.1 %. It is a first approximation, one table for all states.
+
+### Small amplitude
+
+The January earthquake records end with a small free decay, about 0.02 in sensor
+units against 0.55 to 2 in the other tests. No fit uses it. "Softer" is the loss
+of stiffness needed in mode 1 after the measured table motion is included.
+
+| Mode 1 | f1, Hz | Table ratio | Softer | ζ1 measured | ζ1 from the table |
+| --- | --- | --- | --- | --- | --- |
+| repeat 1, three tests | 7.12 to 7.14 | 0.033 − 0.028i to 0.034 − 0.043i | 5.1 to 5.4 % | 2.5 to 3.1 % | 1.8 to 2.7 % |
+| repeat 1, end of earthquake | 7.19 | 0.028 − 0.022i | 4.2 % | 1.6 % | 1.4 % |
+| repeat 2, three tests | 7.04 to 7.08 | 0.032 − 0.031i to 0.033 − 0.042i | 4.3 to 5.8 % | 2.6 to 3.2 % | 1.9 to 2.6 % |
+| repeat 2, end of earthquake | 7.15 | 0.028 − 0.023i | 3.2 % | 1.7 % | 1.4 % |
+
+At small amplitude the table follows the frame less and the damping falls with
+it. This supports the damping check above. The softness of mode 1 falls by about
+1 %, so a small part of it depends on amplitude and most of it does not.
 
 ### Earthquake records
 
@@ -109,24 +129,23 @@ least 0.95. None of them is used above.
 | `table+rock` | 2.4 % | c_rock = 5.5·10⁻⁶ rad/(N m) | 1.01, 1.04, 1.09 |
 | `table+freq` | 2.1 % | b = 0.038 | 0.99, 1.02, 1.07 |
 
-The ratios agree with the free decay to within 0.02. The exponent b is nearly the
+The ratios agree with the free decay of the same class to within 0.03. The exponent b is nearly the
 same (0.038 and 0.041). This does not prove a power law: the values are almost
 flat from 3 to 11 Hz and higher near 20 Hz.
 
 ## Limits
 
-- The modal values are provisional. Replace the CSV files when the revised signal
-  processing is merged.
+- `identified_modes.csv` is a copy. Replace it when the signal processing changes.
 - The two data sets come from the same records, so they test the identification,
   not the experiment.
 - The rotation of the base was not measured. The heights come from drawings.
 - The tolerances (0.15 % for frequencies, 0.004 for ratios, 1 % for sensor gains)
   are assumptions. They decide the χ² values. The stiffnesses change by at most
-  0.2 kN/m when the tolerances are halved or doubled.
+  0.3 kN/m when the tolerances are halved or doubled.
 - A floor 1 that is 2 % lighter lowers k1 by about 2 kN/m and raises k3 / k1 by
   about 0.03. The complete floors have not been weighed.
-- To find the cause of the soft first mode: weigh one complete floor, and measure
-  the vertical motion at two edges of the base plate.
+- To settle the masses, weigh floors 1 and 3 complete. To find the cause of the
+  soft first mode, measure the vertical motion at two edges of the base plate.
 
 Reference: Chopra, A.K. (2012) *Dynamics of Structures*, 4th edn, Sections 9.4
 and 9.7 (influence vectors for base translation and rotation).

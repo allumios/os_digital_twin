@@ -15,8 +15,8 @@ from scipy.optimize import fsolve, least_squares
 from base_model import REF, solve_moving_base, solve_with_table, stiffness
 from base_updating import MODELS, fit, joint_fit, pack, posterior, summary
 
-DATA = 'data/early_decay_modes.csv'                 # audit of 24 Dec 2026
-DATA_2 = 'data/storey_balance_modes.csv'            # second, independent fit
+DATA = 'data/identified_modes.csv'                  # signal processing, 25 Dec 2026
+DATA_2 = 'data/storey_balance_modes.csv'            # same records, other routine
 EARTHQUAKE = 'data/storey_balance_eq.csv'           # storey force / drift by band
 FIG = 'figures'
 # floor mid-planes above the table, m. From the drawings, not checked on the frame
@@ -25,7 +25,7 @@ HEIGHTS = [0.1970, 0.3748, 0.5526]
 # columns 124 g each, clamps 0.21 and sensor 0.175 (the last two are estimates)
 PLATE = 5.36
 MASSES = PLATE + 4 * 0.1239 / 22 * np.array([7, 7, 4]) + 0.21 + 0.175
-GAIN_2 = np.array([0.955, 1.024, 1.028])    # floor gains for DATA_2
+GAIN = np.array([0.955, 1.024, 1.028])      # floor sensors against the table one
 SD_GAIN = 0.01      # relative sensor gain
 TOL_F = 0.0015      # smallest relative error given to a frequency
 TOL_U = 0.004       # smallest error given to an amplitude ratio
@@ -37,35 +37,26 @@ STATES = {'Dec': ('dec', None), 'Jan, repeat 1': ('jan', 1),
 
 
 def load(path=DATA):
-    """One row per test and mode, floor 2 sign and sensor gains corrected."""
-    with open(path, newline='') as f:
-        rows = list(csv.DictReader(f))
-    for r in rows:
-        for key in r:
-            if key not in ('session', 'test'):
-                r[key] = float(r[key])
-        r['p'] = complex(r['base_re'], r['base_im'])
-        r['u'] = np.array([complex(r[f'u{i}_re'], r[f'u{i}_im'])
-                           for i in (1, 2, 3)])
-    return rows
-
-
-def load_second(path=DATA_2):
-    """Modal values identified again from the raw records, same format."""
+    """One row per test and mode, sensor gains corrected. Both data files."""
     rows = []
     with open(path, newline='') as f:
         for r in csv.DictReader(f):
             n = int(r['mode']) - 1
-            a = np.array([complex(float(r[f'phi{i}']), float(r[f'im{i}']))
-                          for i in range(4)])
-            a[1:] /= GAIN_2
+            if 'fl1_re' in r:
+                pairs = [(r[f'{c}_re'], r[f'{c}_im'])
+                         for c in ('table', 'fl1', 'fl2', 'fl3')]
+                zeta, use = float(r['zeta']), r['used_in_mean'] == '1'
+            else:
+                pairs = [(r[f'phi{i}'], r[f'im{i}']) for i in range(4)]
+                zeta, use = float(r['zeta_pct']) / 100, float(r['clipped']) == 0
+            a = np.array([complex(float(x), float(y)) for x, y in pairs])
+            a[1:] /= GAIN
             a /= a[1 + REF[n]]
             rows.append({'session': 'dec' if r['state'] == 'Dec' else 'jan',
                          'rep': float(r['rep']), 'test': r['test'],
-                         'mode': n + 1, 'f': float(r['f_hz']),
-                         'zeta': float(r['zeta_pct']) / 100,
-                         'clipped': float(r['clipped']),
-                         'amp': float(r['amplitude']), 'p': a[0], 'u': a[1:]})
+                         'mode': n + 1, 'f': float(r['f_hz']), 'zeta': zeta,
+                         'use': use, 'amp': float(r['amplitude']),
+                         'p': a[0], 'u': a[1:]})
     return rows
 
 
@@ -84,7 +75,7 @@ def state_data(rows, session, rep=None, skip=None, masses=MASSES,
     """
     Average of the tests of one state. The noise of a ratio is inversely
     proportional to the amplitude, so ratios are weighted with amplitude^2.
-    Records with clipped sensors are left out.
+    Records with saturated sensors are left out.
     """
     f, zeta, p = np.zeros(3), np.zeros(3), np.zeros(3, complex)
     sd_f, sd_p, sd_pi = np.zeros(3), np.zeros(3), np.zeros(3)
@@ -92,7 +83,7 @@ def state_data(rows, session, rep=None, skip=None, masses=MASSES,
     for n in range(3):
         sel = [r for r in rows if r['session'] == session
                and rep in (None, r['rep']) and r['mode'] == n + 1
-               and not r['clipped'] and r['amp'] >= min_amp
+               and r['use'] and r['amp'] >= min_amp
                and r['test'] != skip]
         w = np.array([r['amp'] for r in sel])**2
         fr = np.array([r['f'] for r in sel])
@@ -237,9 +228,37 @@ def earthquake_check(path=EARTHQUAKE, min_coherence=0.95):
     return out
 
 
+def amplitude_check(rows, results):
+    """
+    Mode 1 of every January test, largest amplitude first. The January
+    earthquake records end with a small free decay that no fit has used.
+    softer: how much all storeys must lose, against the table+rock stiffness of
+    the same repetition without its rotation, to give the frequency of the test.
+    """
+    print('\nMode 1 against amplitude, January')
+    print('  repeat  test        amp    f, Hz  table ratio      softer, %  '
+          'zeta, %  from table')
+    out = []
+    for rep in (1, 2):
+        k = results[f'Jan, repeat {rep}']['table+rock']['theta'][:3]
+        # 19 Hz tests are left out: their table ratio is not yet that of mode 1
+        sel = [r for r in rows if r['session'] == 'jan' and r['rep'] == rep
+               and r['mode'] == 1 and (r['use'] or r['test'] == 'eq')
+               and r['test'] != 'sine_19hz']
+        for r in sorted(sel, key=lambda r: -r['amp']):
+            p = np.array([r['p'], 0, 0])
+            f, z, _ = solve_moving_base(k, MASSES, p, HEIGHTS)
+            soft = 1 - (r['f'] / f[0])**2       # f^2 is proportional to k
+            out.append((rep, r['test'], r['amp'], r['f'], soft, r['zeta'], z[0]))
+            print(f'  {rep}       {r["test"]:9s} {r["amp"]:6.3f}  {r["f"]:.3f}  '
+                  f'{r["p"]:.3f}   {100 * soft:5.1f}     {100 * r["zeta"]:5.2f}'
+                  f'     {100 * z[0]:5.2f}')
+    return out
+
+
 def sensitivity(rows, model='table+rock'):
     """Change one assumption at a time and refit."""
-    tests = ['Free Vibration', '1st Frequency', '2nd Frequency', 'Impact Test']
+    tests = ['free_vib', 'sine_7hz', 'sine_19hz', 'impact']
     cases = {'reference': {}, 'tolerances x 2': {'tol': 2.0},
              'tolerances x 0.5': {'tol': 0.5}, 'gain sd 2 %': {'sd_gain': 0.02},
              'heights -5 %': {'heights': np.array(HEIGHTS) * 0.95},
@@ -263,7 +282,7 @@ def plot(results, joint, fname='moving_base_stiffness.png'):
     """
     k1, k2, k3 of every state: as in the dissertation, with the measured table
     motion, and the range of three table+ classes when shapes are added. The
-    class table+mass is left out: the weights do not support its mass ratio.
+    class table+mass is left out: the known weights do not support its ratio.
     """
     ink, muted = '#191919', '#666666'
     lines = [('3 freq., fixed', '3 frequencies, fixed base (dissertation)',
@@ -276,7 +295,7 @@ def plot(results, joint, fname='moving_base_stiffness.png'):
         k = np.array([joint[m]['k'][i] for m in
                       ('table+rock', 'table+soft', 'table+freq')]) / 1e3
         ax.vlines(x + 0.17, k.min(0), k.max(0), color='#f47230', lw=8,
-                  zorder=2, label='table motion and mode shapes, 3 classes')
+                  zorder=2, label='table motion, mode shapes, equal masses')
         for key, lab, col, mk in lines:
             ax.plot(x, out[key] / 1e3, color=col, marker=mk, ms=8, lw=2,
                     mec='white', mew=1.5, label=lab, zorder=3)
@@ -316,10 +335,11 @@ def main():
         print(f'  {name:14s} f predicted / measured - 1 = '
               f'{(100 * (f / d["f"] - 1)).round(1)} %,  '
               f'damping {(100 * z).round(2)} %')
-    joint = compare_jointly(list(states.values()), 'first data set')
-    second = load_second()
-    compare_jointly([state_data(second, *s, sd_gain=0.005)
-                     for s in STATES.values()], 'second data set')
+    joint = compare_jointly(list(states.values()), 'gain sd 1 %')
+    for label, path in (('', DATA), ('other routine, ', DATA_2)):
+        compare_jointly([state_data(load(path), *s, sd_gain=0.005)
+                         for s in STATES.values()], label + 'gain sd 0.5 %')
+    amplitude_check(rows, results)
     earthquake_check()
     for model in ('table+rock', 'table+freq'):
         sensitivity(rows, model)

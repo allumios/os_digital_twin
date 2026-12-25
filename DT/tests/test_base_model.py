@@ -161,6 +161,17 @@ def test_apparent_stiffness():
     assert low < 0.99 * K[2] and low < high
 
 
+def test_both_data_files_agree():
+    import os
+    from run_moving_base import DATA, DATA_2, STATES, load, state_data
+    here = os.path.join(os.path.dirname(__file__), '..')
+    a, b = (load(os.path.join(here, d)) for d in (DATA, DATA_2))
+    for state in STATES.values():
+        x, y = state_data(a, *state), state_data(b, *state)
+        assert np.allclose(x['f'], y['f'], rtol=1.5e-3)
+        assert np.allclose(x['y'][3:], y['y'][3:], atol=0.01)
+
+
 def test_all_model_classes_run():
     for name in MODELS:
         assert np.isfinite(fit(name, synthetic(seed=2))['chi2'])
