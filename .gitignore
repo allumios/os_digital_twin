@@ -1,0 +1,5 @@
+# Generated files
+__pycache__/
+.pytest_cache/
+DT/figures/
+DT/output/
