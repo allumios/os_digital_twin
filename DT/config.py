@@ -4,7 +4,7 @@ Edit this file to match your structure. Other scripts read from here.
 """
 
 # structure (EN AW-6082-T6 aluminium, Cosmos cert 3.1)
-MASSES = [5.36, 5.36, 5.36]               # floor masses, kg (weighed)
+MASSES = [5.36, 5.36, 5.36]               # kg, bare floor plates; columns, clamps and sensors not included
 E_MATERIAL = 70e9                          # Pa, from material certificate
 COLUMN_DEPTH = 3.45e-3                     # m, caliper measurement
 COLUMN_WIDTH = 25.4e-3                     # m, 1" flat bar from mill cert
