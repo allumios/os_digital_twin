@@ -204,6 +204,7 @@ def wrong_model(data, rng):
 def figure(data, path):
     fig, ax = plt.subplots(1, 3, figsize=(11, 3.9), sharey=True)
     for i, a in enumerate(ax):
+        a.use_sticky_edges = False      # keep a gap beside the longest bar
         for y, (name, d) in enumerate(data.items()):
             a.barh(-y, (d['k_hi'] - d['k_lo'])[i] / 1e3, left=d['k_lo'][i] / 1e3,
                    height=0.42, color=COLOURS[name], alpha=0.35)
