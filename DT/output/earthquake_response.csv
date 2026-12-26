@@ -1,0 +1,73 @@
+state,stiffness_from,damping_percent,floor,error_energy,rms_ratio,peak_ratio
+Dec,table motion,"0.2, all modes",1,0.1530,1.0982,1.0422
+Dec,table motion,"0.2, all modes",2,0.1715,1.0754,1.0067
+Dec,table motion,"0.2, all modes",3,0.1732,1.0593,0.9788
+Dec,table motion,"0.3, all modes",1,0.0718,1.0265,0.9985
+Dec,table motion,"0.3, all modes",2,0.0827,0.9918,0.9637
+Dec,table motion,"0.3, all modes",3,0.0855,0.9734,0.9537
+Dec,table motion,"0.4, all modes",1,0.0552,0.9877,0.9599
+Dec,table motion,"0.4, all modes",2,0.0669,0.9460,0.9438
+Dec,table motion,"0.4, all modes",3,0.0712,0.9262,0.9303
+Dec,table motion,"0.5, all modes",1,0.0599,0.9626,0.9251
+Dec,table motion,"0.5, all modes",2,0.0750,0.9163,0.9248
+Dec,table motion,"0.5, all modes",3,0.0808,0.8954,0.9098
+Dec,table motion,"0.6, all modes",1,0.0726,0.9445,0.8933
+Dec,table motion,"0.6, all modes",2,0.0917,0.8947,0.9066
+Dec,table motion,"0.6, all modes",3,0.0989,0.8731,0.8923
+Dec,table motion,2.60 / 0.83 / 0.79,1,0.2942,0.8142,0.7858
+Dec,table motion,2.60 / 0.83 / 0.79,2,0.3710,0.7353,0.7539
+Dec,table motion,2.60 / 0.83 / 0.79,3,0.3920,0.7077,0.7133
+Dec,fixed base,"0.4, all modes",1,1.2177,1.4862,1.0430
+Dec,fixed base,"0.4, all modes",2,1.3994,1.4986,1.0731
+Dec,fixed base,"0.4, all modes",3,1.3649,1.4574,1.0419
+Dec,fixed base,2.60 / 0.83 / 0.79,1,0.4485,0.9272,0.7975
+Dec,fixed base,2.60 / 0.83 / 0.79,2,0.5478,0.8625,0.7741
+Dec,fixed base,2.60 / 0.83 / 0.79,3,0.5647,0.8233,0.7431
+Jan r1,table motion,"0.2, all modes",1,0.0491,1.0342,1.0035
+Jan r1,table motion,"0.2, all modes",2,0.0403,1.0118,0.9869
+Jan r1,table motion,"0.2, all modes",3,0.0399,0.9899,0.9587
+Jan r1,table motion,"0.3, all modes",1,0.0350,1.0230,0.9814
+Jan r1,table motion,"0.3, all modes",2,0.0279,1.0013,0.9704
+Jan r1,table motion,"0.3, all modes",3,0.0282,0.9797,0.9491
+Jan r1,table motion,"0.4, all modes",1,0.0305,1.0136,0.9577
+Jan r1,table motion,"0.4, all modes",2,0.0246,0.9920,0.9574
+Jan r1,table motion,"0.4, all modes",3,0.0255,0.9704,0.9382
+Jan r1,table motion,"0.5, all modes",1,0.0316,1.0047,0.9334
+Jan r1,table motion,"0.5, all modes",2,0.0271,0.9826,0.9475
+Jan r1,table motion,"0.5, all modes",3,0.0284,0.9610,0.9264
+Jan r1,table motion,"0.6, all modes",1,0.0366,0.9960,0.9091
+Jan r1,table motion,"0.6, all modes",2,0.0336,0.9730,0.9374
+Jan r1,table motion,"0.6, all modes",3,0.0355,0.9512,0.9140
+Jan r1,table motion,2.67 / 0.83 / 0.40,1,0.2450,0.8518,0.8237
+Jan r1,table motion,2.67 / 0.83 / 0.40,2,0.3028,0.7949,0.8054
+Jan r1,table motion,2.67 / 0.83 / 0.40,3,0.3205,0.7668,0.7552
+Jan r1,fixed base,"0.4, all modes",1,2.0718,1.7833,1.4287
+Jan r1,fixed base,"0.4, all modes",2,2.5172,1.8880,1.5153
+Jan r1,fixed base,"0.4, all modes",3,2.4260,1.8394,1.4551
+Jan r1,fixed base,2.67 / 0.83 / 0.40,1,0.4306,0.9531,0.9539
+Jan r1,fixed base,2.67 / 0.83 / 0.40,2,0.5311,0.9184,0.9460
+Jan r1,fixed base,2.67 / 0.83 / 0.40,3,0.5435,0.8774,0.8903
+Jan r2,table motion,"0.2, all modes",1,0.0854,1.0725,1.0111
+Jan r2,table motion,"0.2, all modes",2,0.0593,1.0556,0.9989
+Jan r2,table motion,"0.2, all modes",3,0.0600,1.0358,0.9756
+Jan r2,table motion,"0.3, all modes",1,0.0559,1.0478,0.9885
+Jan r2,table motion,"0.3, all modes",2,0.0364,1.0319,0.9886
+Jan r2,table motion,"0.3, all modes",3,0.0373,1.0115,0.9692
+Jan r2,table motion,"0.4, all modes",1,0.0446,1.0316,0.9756
+Jan r2,table motion,"0.4, all modes",2,0.0295,1.0159,0.9771
+Jan r2,table motion,"0.4, all modes",3,0.0306,0.9951,0.9614
+Jan r2,table motion,"0.5, all modes",1,0.0417,1.0192,0.9846
+Jan r2,table motion,"0.5, all modes",2,0.0297,1.0031,0.9691
+Jan r2,table motion,"0.5, all modes",3,0.0312,0.9821,0.9525
+Jan r2,table motion,"0.6, all modes",1,0.0431,1.0087,0.9910
+Jan r2,table motion,"0.6, all modes",2,0.0337,0.9920,0.9735
+Jan r2,table motion,"0.6, all modes",3,0.0357,0.9707,0.9428
+Jan r2,table motion,2.70 / 0.82 / 0.35,1,0.2183,0.8661,0.8848
+Jan r2,table motion,2.70 / 0.82 / 0.35,2,0.2608,0.8191,0.8458
+Jan r2,table motion,2.70 / 0.82 / 0.35,3,0.2761,0.7925,0.8075
+Jan r2,fixed base,"0.4, all modes",1,2.0611,1.7882,1.6921
+Jan r2,fixed base,"0.4, all modes",2,2.5194,1.9038,1.7695
+Jan r2,fixed base,"0.4, all modes",3,2.4228,1.8545,1.6881
+Jan r2,fixed base,2.70 / 0.82 / 0.35,1,0.4225,0.9559,0.9691
+Jan r2,fixed base,2.70 / 0.82 / 0.35,2,0.5162,0.9309,0.9619
+Jan r2,fixed base,2.70 / 0.82 / 0.35,3,0.5264,0.8904,0.9008

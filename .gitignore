@@ -1,0 +1,9 @@
+# raw test records are not public
+*.npz
+*.xlsx
+DT/data/
+# made by the run
+DT/figures/
+DT/output/logs/
+__pycache__/
+.pytest_cache/
