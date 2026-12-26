@@ -1,31 +1,37 @@
 """
-Main pipeline for the open-source digital twin.
+Main pipeline of the open-source digital twin.
 Modules:
-  M1: system identification (FFT, damping, frequency extraction from free vib tails)
-  M2: forward model (geometry-based stiffness, priors, mode shapes)
-  M3: Bayesian model updating (TMCMC, frequency-only likelihood)
-  M4: validation (Session 2 free vibration tails)
-  M5: uncertainty (geometric tolerance propagation)
+  M1: system identification (free decay fit: frequencies, damping, mode shapes)
+  M2: forward model (stiffness from geometry, frequencies and shapes)
+  M3: Bayesian model updating (TMCMC) for every state of the frame, on a fixed base
+      and on a base that moves as measured
+  M4: validation of the frequencies (tests left out, other states)
+  M5: uncertainty (tolerances of the geometry)
+The response to the earthquake record, the storey force balance and the bounds on the
+stiffness are in run_response.py and run_stiffness_bounds.py. run_all.py runs everything.
 """
-import numpy as np, os, matplotlib; matplotlib.use('Agg')
+import csv
+import os
+import numpy as np
+import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-from config import *
+from scipy.stats import t as student_t
+from base_model import frequencies_batch, participation
+from bayesian_updating import (log_lik, plot_3d, plot_convergence, plot_freq_comp,
+                               plot_marginals, plot_pairwise, plot_prior_posterior,
+                               shapes_agree, tmcmc)
+from config import (CALIBRATION_STATE, CLEAR_HEIGHT_1, COLUMN_DEPTH, COLUMN_LENGTHS,
+                    COLUMN_WIDTH, DECAY_LENGTH, DECAY_START, E_MATERIAL, FOOT_LIMITS,
+                    K_HI, K_LO, MAC_MIN, MASSES, N_COLUMNS, NSAMPLES, SEED, STATES,
+                    TMCMC_BETA, TMCMC_STEPS, TOL_B, TOL_D, TOL_L)
 from forward_model import base_k, solve_eigen
-from signal_processing import (
-    load_sheet, fft_amp, psd, top_peaks, est_damping, mode_shape, mac,
-    plot_fft_grid, plot_overlay, plot_sigma, plot_damping, plot_modes,
-)
-from bayesian_updating import (
-    log_lik, tmcmc, plot_prior_posterior, plot_marginals,
-    plot_pairwise, plot_3d, plot_freq_comp, plot_convergence,
-)
-from uncertainty_analysis import (
-    propagate_geometric, sensitivity, plot_budget, plot_tornado,
-)
+from identification_plots import STATE_COLOURS, plot_damping, plot_frequencies, plot_modes, plot_windows
+from signal_processing import (CHANNELS, MODES_CSV, identify_all, load_states, mac,
+                               normalise, summarise)
+from uncertainty_analysis import plot_spread, propagate_geometric, sensitivity
 
-for d in ['figures', 'output/accelerograms', 'output/free_vib_windows',
-          'output/amplitude', 'output/psd']:
-    os.makedirs(d, exist_ok=True)
+os.makedirs('figures', exist_ok=True)
+os.makedirs('output', exist_ok=True)
 
 plt.rcParams.update({
     'font.family': 'serif', 'font.size': 10, 'axes.labelsize': 11,
@@ -33,326 +39,258 @@ plt.rcParams.update({
     'axes.grid': True, 'grid.alpha': 0.25, 'legend.fontsize': 8,
 })
 
-M = np.array(MASSES)
-fs = SAMPLING_RATE
-KB = [base_k(E_MATERIAL, COLUMN_WIDTH, COLUMN_DEPTH, L, N_COLUMNS) for L in STOREY_HEIGHTS]
+K_REF = np.array([base_k(E_MATERIAL, COLUMN_WIDTH, COLUMN_DEPTH, L, N_COLUMNS) for L in COLUMN_LENGTHS])
+BASES = ('fixed base', 'measured table motion')
+POSTERIOR_CSV = 'output/posterior.csv'
 
 
-def find_max_tail(ch, fs):
-    """Find where excitation ends and return the start of free decay."""
-    N = len(ch); dur = N / fs
-    win = int(0.5 * fs); half = win // 2
-    rms = np.array([np.std(ch[i:i+win]) for i in range(0, N-win, half)])
-    times = np.arange(len(rms)) * (half / fs)
-    peak = np.max(rms)
-    if peak == 0: return 0, dur
-    above = np.where(rms > 0.25 * peak)[0]
-    if len(above) == 0: return 0, dur
-    last = times[above[-1]]
-    start = last + 0.5
-    return start, dur - start
+def headline(text):
+    print("\n" + "=" * 60 + f"\n  {text}\n" + "=" * 60)
 
 
 def m1():
-    """System identification from all tests using personalised free vibration tails."""
-    print("\n" + "="*60)
-    print("  M1: system identification")
-    print("="*60)
+    """System identification: every record, then the mean of every state."""
+    headline("M1: system identification")
+    states = load_states()
+    print(f"  records read: {sum(len(r) for r in states.values())}")
+    results = identify_all(states)
+    summary = {state: summarise(r) for state, r in results.items()}
 
-    # FFT grids, overlays, accelerograms and individual plots
-    # are generated separately by generate_plots.py to keep the main pipeline fast
-
-    # free vibration tails with personalised maximum lengths
-    # Session 1 = calibration, Session 2 = held out for validation
-    
-    def extract_tails(sf, ss, label):
-        rows = []
-        for key, sn in ss.items():
-            try:
-                t_arr, c1, c2, c3 = load_sheet(sf, sn)
-                N = len(c3); dur = N / fs
-                dstart, tail = find_max_tail(c3, fs)
-                tail_s = max(1, int(tail))
-                nt = int(tail_s * fs)
-                rms_tail = np.std(c3[-nt:])
-                rms_mid = np.std(c3[N//4:3*N//4])
-                ratio = rms_tail / rms_mid if rms_mid > 0 else 0
-                
-                # a tail is considered clean if:
-                #   1. it is at least 5 seconds long (for adequate FFT resolution)
-                #   2. RMS ratio is below 0.20 (tail amplitude is at most 20% of
-                #      the mid-record level, confirming the excitation has stopped)
-                clean = (tail_s >= 5) and (ratio < 0.20)
+    print(f"  free decay window: {DECAY_START:g} to {DECAY_START + DECAY_LENGTH:g} s after the table stops")
+    print(f"  {'':<8}{'record':<14}{'stop, s':>8}  {'f1, f2, f3 (Hz)':<26}{'zeta (%)':<20} note")
+    for state, tests in results.items():
+        for name, r in tests.items():
+            if r['clipped']:
+                note = 'not used, floor sensor saturated'
+            elif not r['used'].any():
+                note = 'not used, no clear free decay'
+            elif name.startswith('eq'):
+                note = 'small amplitude, not in the mean'
+            else:
                 note = ''
-                if not clean:
-                    if ratio >= 0.20: note = '  EXCLUDED (tail partially excited)'
-                    elif tail_s < 5: note = '  EXCLUDED (tail shorter than 5 s)'
-                
-                ch_tail = c3[-nt:]
-                f, a = fft_amp(ch_tail, fs)
-                pf, _ = top_peaks(f, a, n=3)
-                res = fs / len(ch_tail)
-                print(f"  {label:<4} {sn.strip():<22} {dur:>4.0f}s {tail_s:>4}s {res:>5.3f} "
-                      f"{pf[0]:>7.2f} {pf[1]:>7.2f} {pf[2]:>7.2f}{note}")
-                
-                if not clean: continue  # do not include in calibration or validation
-                
-                rows.append({
-                    'session': label, 'test': sn.strip(), 'key': key,
-                    'total': dur, 'tail': tail_s, 'res': res,
-                    'f1': pf[0], 'f2': pf[1], 'f3': pf[2], 'ratio': ratio,
-                })
-                # plot free vib window
-                fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 5))
-                tp = np.arange(N) / fs
-                ax1.plot(tp, c3, color='0.3', lw=0.2)
-                ax1.axvspan(dur - tail_s, dur, alpha=0.12, color='C3',
-                            label=f'Free vib window ({tail_s} s)')
-                ax1.set_xlabel('Time (s)'); ax1.set_ylabel('Accel. (a.u.)')
-                ax1.set_title(f'{label} {sn.strip()}, Floor 3', fontsize=10)
-                ax1.legend(fontsize=8)
-                ax2.plot(f, a, color='0.2', lw=0.6)
-                ax2.set_xlim([3, 38]); ax2.set_ylim(bottom=0)
-                ax2.set_xlabel('Frequency (Hz)'); ax2.set_ylabel('Amplitude')
-                ax2.set_title(f'FFT of tail ({tail_s} s, res = {res:.3f} Hz)', fontsize=10)
-                for fp in pf:
-                    if not np.isnan(fp):
-                        idx_pk = np.argmin(np.abs(f - fp))
-                        ax2.plot(fp, a[idx_pk], 'o', color='C3', ms=4)
-                        ax2.annotate(f'{fp:.1f}', (fp, a[idx_pk]), xytext=(5, -10),
-                                     textcoords='offset points', fontsize=8, color='C3')
-                plt.tight_layout()
-                plt.savefig(f'output/free_vib_windows/{label}_{key}.png', dpi=200)
-                plt.close()
-            except: pass
-        return rows
+            print(f"  {state:<8}{name:<14}{r['t_stop']:>8.2f}  "
+                  f"{r['f'][0]:.3f}  {r['f'][1]:.3f}  {r['f'][2]:.3f}    "
+                  + '  '.join(f'{100*z:.2f}' for z in r['zeta']) + f"    {note}")
+    for state, q in summary.items():
+        print(f"\n  {state}, tests per mode: {q['n'].tolist()}")
+        for m in range(3):
+            print(f"    f{m+1} = {q['f'][m]:.3f} Hz   scatter of single tests {q['s'][m]:.4f}   "
+                  f"window {q['u_window'][m]:.4f}   uncertainty of the mean {q['u'][m]:.4f}   "
+                  f"zeta{m+1} = {100*q['zeta'][m]:.2f} +/- {100*q['s_zeta'][m]:.2f} %")
+        for m in range(3):
+            p, u = q['shape'][m], q['u_shape'][m]
+            print(f"    mode {m+1}: floors " + ', '.join(f'{v:.3f}' for v in p[1:].real)
+                  + f"   table / largest floor {p[0].real:+.4f} {p[0].imag:+.4f}i, u {u[0]:.4f}")
 
-    print("\n  Session 1 (calibration):")
-    print(f"  {'Ses':<4} {'Test':<22} {'Total':>5} {'Tail':>5} {'Res':>6} "
-          f"{'f1':>7} {'f2':>7} {'f3':>7}")
-    s1_data = extract_tails(SESSION_1_FILE, S1_SHEETS, 'S1')
-
-    print("\n  Session 2 (validation, not used for calibration):")
-    print(f"  {'Ses':<4} {'Test':<22} {'Total':>5} {'Tail':>5} {'Res':>6} "
-          f"{'f1':>7} {'f2':>7} {'f3':>7}")
-    s2_data = extract_tails(SESSION_2_FILE, S2_SHEETS, 'S2')
-
-    # calibration target: mean and sigma from Session 1 only
-    f1 = [d['f1'] for d in s1_data]
-    f2 = [d['f2'] for d in s1_data]
-    f3 = [d['f3'] for d in s1_data]
-    f_mean = np.array([np.mean(f1), np.mean(f2), np.mean(f3)])
-    sigma = np.array([np.std(f1), np.std(f2), np.std(f3)])
-    print(f"\n  calibration target (S1 mean, n={len(f1)}):")
-    print(f"    f = [{f_mean[0]:.3f}, {f_mean[1]:.3f}, {f_mean[2]:.3f}] Hz")
-    print(f"    sigma = [{sigma[0]:.4f}, {sigma[1]:.4f}, {sigma[2]:.4f}] Hz")
-
-    # sigma figure (S1 measurements only)
-    plot_sigma(sigma, f_mean,
-               {'f1': f1, 'f2': f2, 'f3': f3}, 'fig_sigma.png')
-
-    # damping from Session 1 free vibration
-    print("\n  damping (Session 1 free vibration):")
-    _, c1, c2, c3 = load_sheet(SESSION_1_FILE, S1_SHEETS['free_vib'])
-    dd = []
-    for ml, fn, fl, fh, sig in [('Mode 1', 7.2, 5, 9.5, c3),
-                                  ('Mode 2', 21, 17.5, 24, c1),
-                                  ('Mode 3', 30.5, 27, 34, c3)]:
-        try:
-            z, a, A0, td, es = est_damping(sig, fs, fn, fl, fh)
-            print(f"    {ml}: zeta = {z:.4f} ({z*100:.2f}%)")
-            dd.append((td, es, z, a, A0, fn, ml))
-        except Exception as e:
-            print(f"    {ml}: failed ({e})")
-    if dd: plot_damping(dd, 'fig_damping.png')
-
-    # mode shapes from S1 harmonic tests at the S1 mean frequencies
-    phi_exp = []
-    for i, (key, ft) in enumerate(zip(['mode1','mode2','mode3'], f_mean)):
-        phi = mode_shape(SESSION_1_FILE, S1_SHEETS[key], fs, ft)
-        phi_exp.append(phi)
-
-    return sigma, f_mean, phi_exp, s1_data, s2_data
+    write_csv(results, summary)
+    plot_windows(states[CALIBRATION_STATE], results[CALIBRATION_STATE], 'fig_decay_windows.png')
+    plot_frequencies(results, summary, 'fig_frequencies.png')
+    plot_damping(states[CALIBRATION_STATE], results[CALIBRATION_STATE], 'fig_damping.png')
+    return results, summary
 
 
-def m2(phi_exp, f_meas):
-    """Forward model at geometry-based stiffness."""
-    print("\n" + "="*60)
-    print("  M2: forward model")
-    print("="*60)
-    for i, (L, k) in enumerate(zip(STOREY_HEIGHTS, KB)):
-        print(f"  storey {i+1}: L = {L*1000:.1f} mm, k_ref = {k:,.0f} N/m")
-    fg, mg = solve_eigen(KB, M)
-    print(f"  prediction:  [{fg[0]:.2f}, {fg[1]:.2f}, {fg[2]:.2f}] Hz")
-    print(f"  measured:    [{f_meas[0]:.3f}, {f_meas[1]:.3f}, {f_meas[2]:.3f}] Hz")
-    for i in range(3):
-        print(f"  mode {i+1}: {abs(fg[i]-f_meas[i])/f_meas[i]*100:.1f}% discrepancy")
-    macs = []
-    for i in range(3):
-        if phi_exp[i] is not None:
-            mc = mac(phi_exp[i], mg[:,i]); macs.append(mc)
-    if all(p is not None for p in phi_exp):
-        plot_modes(phi_exp, mg, fg, macs, 'fig_mode_shapes.png')
-    return fg, mg
+def write_csv(results, summary):
+    """
+    output/identified_modes.csv   one row per record and mode, read by all other scripts
+    output/state_frequencies.csv  one row per state and mode
+    Signs and gains of the sensors are corrected in the shapes.
+    """
+    with open(MODES_CSV, 'w', newline='') as fh:
+        w = csv.writer(fh)
+        w.writerow(['state', 'session', 'test', 'rep', 'mode', 'f_hz', 'u_f_hz', 'zeta', 'u_zeta',
+                    't_table_start_s', 't_table_stop_s', 'saturated_until_s', 'saturated_in_window',
+                    'used_in_mean', 'amplitude']
+                   + [f'{c}_{part}' for c in CHANNELS for part in ('re', 'im')])
+        for state, tests in results.items():
+            for name, r in tests.items():
+                for m in range(3):
+                    p = normalise(r['amp'][m])
+                    w.writerow([state, STATES[state][0], name[:-3], name[-1], m + 1,
+                                f"{r['f'][m]:.5f}", f"{r['u_f'][m]:.5f}",
+                                f"{r['zeta'][m]:.6f}", f"{r['u_zeta'][m]:.6f}",
+                                f"{r['t_start']:.3f}", f"{r['t_stop']:.3f}",
+                                '' if r['saturated_until'] is None else f"{r['saturated_until']:.3f}",
+                                int(r['clipped']), int(r['used'][m] and not name.startswith('eq')),
+                                f"{np.abs(r['amp'][m][1:]).max():.5f}"]
+                               + [f'{v:.5f}' for c in p for v in (c.real, c.imag)])
+    with open('output/state_frequencies.csv', 'w', newline='') as fh:
+        w = csv.writer(fh)
+        w.writerow(['state', 'mode', 'n', 'f_mean_hz', 's_single_test_hz', 'u_window_hz',
+                    'u_mean_hz', 'zeta_mean', 's_zeta'])
+        for state, q in summary.items():
+            for m in range(3):
+                w.writerow([state, m + 1, q['n'][m]] + [f'{q[c][m]:.6f}' for c in
+                           ('f', 's', 'u_window', 'u', 'zeta', 's_zeta')])
+    print(f"  saved {MODES_CSV}, output/state_frequencies.csv")
 
 
-def m3(sigma, f_meas, phi_exp):
-    """3-parameter BMU with frequency-only likelihood."""
-    print("\n" + "="*60)
-    print("  M3: Bayesian model updating")
-    print("="*60)
-    FM = np.array(f_meas)
-    print(f"  target:  {FM}")
-    print(f"  sigma:   {sigma}")
-    def logl(th): return log_lik(th, M, FM, sigma)
-    samp, stages = tmcmc(logl, [K_LO]*3, [K_HI]*3,
-                          ns=NSAMPLES, beta=TMCMC_BETA, seed=SEED)
-    km = np.mean(samp, axis=0); ks = np.std(samp, axis=0)
-    fp, mp = solve_eigen(list(km), M)
-    print(f"\n  posterior:")
-    for i, l in enumerate(['bottom','middle','top']):
-        print(f"    k{i+1} = {km[i]:,.0f} +/- {ks[i]:,.0f} N/m ({l})")
-    print(f"  predicted: [{fp[0]:.3f}, {fp[1]:.3f}, {fp[2]:.3f}] Hz")
-    if all(p is not None for p in phi_exp):
-        print("  MAC (diagnostic):")
-        for i in range(3):
-            print(f"    mode {i+1}: {mac(phi_exp[i], mp[:,i]):.3f}")
-    corr = np.corrcoef(samp.T)
-    print(f"  correlations: {corr[0,1]:.3f}, {corr[0,2]:.3f}, {corr[1,2]:.3f}")
-    plot_prior_posterior(samp, K_LO, K_HI, KB, 'fig_prior_posterior.png')
-    plot_marginals(samp, 'fig_marginals.png')
-    plot_pairwise(samp, 'fig_pairwise.png')
-    plot_3d(samp, 'fig_3d.png')
-    plot_freq_comp(FM, fp, 'fig_freq_comp.png')
-    plot_convergence(stages, 'fig_convergence.png')
-    return samp, km, ks, fp
+def m2(q):
+    """Forward model with the stiffness from the geometry (fixed-fixed columns)."""
+    headline("M2: forward model")
+    print(f"  floor masses {MASSES[0]:.2f}, {MASSES[1]:.2f}, {MASSES[2]:.2f} kg")
+
+    def compare(label, k):
+        f, _ = solve_eigen(k, MASSES)
+        print(f"  {label}: k_ref = {k[0]:,.0f}, {k[1]:,.0f}, {k[2]:,.0f} N/m")
+        print(f"    predicted {f[0]:.2f}, {f[1]:.2f}, {f[2]:.2f} Hz, against the measured values "
+              + ', '.join(f'{100 * (a / b - 1):+.1f} %' for a, b in zip(f, q['f'])))
+    print(f"  measured: {q['f'][0]:.3f}, {q['f'][1]:.3f}, {q['f'][2]:.3f} Hz ({CALIBRATION_STATE})")
+    compare(f"free length of storey 1 {1e3 * COLUMN_LENGTHS[0]:.1f} mm", K_REF)
+    for L, text in ((FOOT_LIMITS[0], 'to the top of the brackets'), (FOOT_LIMITS[1], 'to the upper bolt row'),
+                    (CLEAR_HEIGHT_1, 'clear height above the table, not a free length')):
+        k1 = base_k(E_MATERIAL, COLUMN_WIDTH, COLUMN_DEPTH, L, N_COLUMNS)
+        compare(f"{1e3 * L:.1f} mm, {text}", np.array([k1, K_REF[1], K_REF[2]]))
 
 
-def m4(samp, f_meas, s1_data, s2_data):
-    """Validation against independent Session 2 free vibration tails."""
-    print("\n" + "="*60)
-    print("  M4: validation (S2 data, not used in calibration)")
-    print("="*60)
-    n = len(samp); fa = np.zeros((n, 3))
-    for i in range(n): fa[i,:], _ = solve_eigen(list(samp[i]), M)
-    fm = np.mean(fa, axis=0)
-    flo = np.percentile(fa, 2.5, axis=0)
-    fhi = np.percentile(fa, 97.5, axis=0)
-    print(f"  95% CI: [{flo[0]:.2f},{fhi[0]:.2f}], [{flo[1]:.2f},{fhi[1]:.2f}], [{flo[2]:.2f},{fhi[2]:.2f}]")
+def update(q, base):
+    """Posterior of k1, k2, k3 for one state. The masses are known."""
+    phi = q['shape'][:, 1:].real
+    ratio, u = None, q['u']
+    if base != 'fixed base':
+        # the table ratio p is measured too: df = f G dp / 2, see base_model.py
+        ratio = q['shape'][:, 0]
+        G = np.array([participation(phi[m], MASSES) for m in range(3)])
+        u = np.hypot(u, q['f'] * np.abs(G) / 2 * q['u_shape'][:, 0])
+    return tmcmc(lambda th: log_lik(th, MASSES, q['f'], u, q['n'] - 1, ratio),
+                 [K_LO]*3, [K_HI]*3, ns=NSAMPLES, beta=TMCMC_BETA, seed=SEED,
+                 support=lambda th: shapes_agree(th, MASSES, phi, MAC_MIN), steps=TMCMC_STEPS)
 
-    all_pass = True
-    for d in s2_data:
-        fv = [d['f1'], d['f2'], d['f3']]
-        ok = all(flo[i] <= fv[i] <= fhi[i] for i in range(3))
-        if not ok: all_pass = False
-        fails = [f"f{i+1}" for i in range(3) if not (flo[i] <= fv[i] <= fhi[i])]
-        note = ''
-        if d.get('ratio', 0) > 0.25: note = ' (tail partially excited)'
-        if d.get('tail', 99) < 5: note = ' (short tail)'
-        tag = "pass" if ok else f"FAIL ({', '.join(fails)})"
-        print(f"    {d['test']:<22} [{fv[0]:.2f}, {fv[1]:.2f}, {fv[2]:.2f}]  {tag}{note}")
 
-    # validation figure
-    FM = np.array(f_meas)
-    fig, axes = plt.subplots(3, 1, figsize=(8, 9), sharex=False)
-    mode_labels = ['Mode 1 (f1)', 'Mode 2 (f2)', 'Mode 3 (f3)']
-    
-    for mi, ax in enumerate(axes):
-        # posterior CI as a shaded band
-        ax.axhspan(flo[mi], fhi[mi], alpha=0.15, color='C3', label='95% CI')
-        ax.axhline(fm[mi], color='C3', ls='-', lw=1, label=f'Posterior mean ({fm[mi]:.2f} Hz)')
-        
-        # S1 calibration points
-        s1_vals = [d[f'f{mi+1}'] for d in s1_data]
-        ax.plot(range(len(s1_vals)), s1_vals, 'o', color='C0', ms=5, zorder=5,
-                label=f'S1 calibration (n={len(s1_vals)})')
-        
-        # S2 validation points
-        s2_vals = [d[f'f{mi+1}'] for d in s2_data]
-        x2 = range(len(s1_vals), len(s1_vals) + len(s2_vals))
-        for j, (xp, fv) in enumerate(zip(x2, s2_vals)):
-            inside = flo[mi] <= fv <= fhi[mi]
-            ax.plot(xp, fv, 'x' if inside else 's', 
-                    color='C2' if inside else 'C3',
-                    ms=7, mew=1.5, zorder=5,
-                    label='S2 validation' if j == 0 else None)
-        
+def m3(summary):
+    """Three stiffnesses for every state and both kinds of base, figures for the calibration state."""
+    headline("M3: Bayesian model updating")
+    samples = {}
+    with open(POSTERIOR_CSV, 'w', newline='') as fh:
+        table = csv.writer(fh)
+        table.writerow(['state', 'base', 'storey', 'mean', 'sd', 'q025', 'q975'])
+        for state, q in summary.items():
+            for base in BASES:
+                print(f"\n  {state}, {base}: target {np.round(q['f'], 3)} Hz, uncertainty {np.round(q['u'], 4)} Hz")
+                samp, stages = update(q, base)
+                samples[state, base] = samp
+                km, ks = samp.mean(axis=0), samp.std(axis=0)
+                lo, hi = np.percentile(samp, [2.5, 97.5], axis=0)
+                for i, l in enumerate(['bottom', 'middle', 'top']):
+                    print(f"    k{i+1} = {km[i]:,.0f} +/- {ks[i]:,.0f} N/m, 95 %: {lo[i]:,.0f} to {hi[i]:,.0f} ({l})")
+                    table.writerow([state, base, i + 1] + [f'{v:.1f}' for v in (km[i], ks[i], lo[i], hi[i])])
+                corr = np.corrcoef(samp.T)
+                print(f"    correlations: {corr[0,1]:.3f}, {corr[0,2]:.3f}, {corr[1,2]:.3f}")
+                if base != 'fixed base':
+                    continue
+                fp, mp = solve_eigen(km, MASSES)
+                shape = q['shape'][:, 1:].real
+                macs = mac(mp.T, shape)
+                error = np.abs(shape - (mp / mp[np.abs(shape).argmax(axis=1), range(3)]).T).max(axis=1)
+                print(f"    frequencies at the mean: {fp[0]:.3f}, {fp[1]:.3f}, {fp[2]:.3f} Hz")
+                print(f"    MAC: {macs[0]:.3f}, {macs[1]:.3f}, {macs[2]:.3f}   "
+                      f"largest shape error: {error[0]:.2f}, {error[1]:.2f}, {error[2]:.2f}")
+                if state == CALIBRATION_STATE:
+                    plot_modes(shape, mp, fp, macs, 'fig_mode_shapes.png')
+                    plot_prior_posterior(samp, K_LO, K_HI, K_REF, 'fig_prior_posterior.png')
+                    plot_marginals(samp, 'fig_marginals.png')
+                    plot_pairwise(samp, 'fig_pairwise.png')
+                    plot_3d(samp, 'fig_3d.png')
+                    plot_freq_comp(q['f'], fp, 'fig_freq_comp.png')
+                    plot_convergence(stages, 'fig_convergence.png')
+    print(f"\n  saved {POSTERIOR_CSV}")
+    print("  note: the intervals hold for the model they belong to. A wrong model or mass")
+    print("  shifts k by more than their width, see run_stiffness_bounds.py.")
+    return samples
+
+
+def m4(samples, results, summary):
+    """
+    95 % interval for the frequency of one more test: posterior of k plus the scatter
+    of single tests. Two checks: every test against the other tests of its own state,
+    and the tests of the other states against the calibration state. Tests of another
+    state may fall outside, the frame has changed.
+    """
+    headline("M4: validation of the frequencies")
+    rows = {state: np.array([r['f'] for n, r in tests.items()
+                             if not n.startswith('eq') and r['used'].all()])
+            for state, tests in results.items()}
+
+    # three stiffnesses reproduce three mean frequencies exactly, so the prediction
+    # without the test itself is the t interval of the remaining tests
+    print("  one test left out, predicted from the others of the same state")
+    total = np.zeros(3, int)
+    for state, f in rows.items():
+        hit = np.zeros(3, int)
+        for i in range(len(f)):
+            rest = np.delete(f, i, axis=0)
+            n = len(rest)
+            half = student_t.ppf(0.975, n - 1) * rest.std(axis=0, ddof=1) * np.sqrt(1 + 1 / n)
+            hit += np.abs(f[i] - rest.mean(axis=0)) <= half
+        total += hit
+        print(f"    {state:<8} inside: " + ', '.join(f'f{m+1} {hit[m]}/{len(f)}' for m in range(3)))
+    n_all = sum(map(len, rows.values()))
+    print(f"    all      inside: {total.sum()} of {3 * n_all}")
+
+    q = summary[CALIBRATION_STATE]
+    rng = np.random.default_rng(SEED)
+    base = BASES[1]
+    f_model = frequencies_batch(samples[CALIBRATION_STATE, base], MASSES, q['shape'][:, 0])
+    dof = q['n'] - 1
+    # s is known from few tests only, so its own uncertainty is sampled as well
+    s = q['s'] * np.sqrt(dof / rng.chisquare(dof, f_model.shape))
+    lo, hi = np.percentile(f_model + s * rng.standard_normal(f_model.shape), [2.5, 97.5], axis=0)
+    print(f"  one more test in the state {CALIBRATION_STATE}, 95 %: "
+          + ', '.join(f'[{a:.2f}, {b:.2f}]' for a, b in zip(lo, hi)) + " Hz")
+    for state, f in rows.items():
+        ok = ((lo <= f) & (f <= hi)).sum(axis=0)
+        role = 'calibration data' if state == CALIBRATION_STATE else 'other state'
+        print(f"    {state:<8} inside: " + ', '.join(f'f{m+1} {ok[m]}/{len(f)}' for m in range(3)) + f"   ({role})")
+
+    fig, axes = plt.subplots(1, 3, figsize=(12, 4))
+    for m, ax in enumerate(axes):
+        ax.axhspan(lo[m], hi[m], alpha=0.15, color='C3', label='95 % prediction')
+        x = 0
+        for state, f in rows.items():
+            ax.plot(range(x, x + len(f)), f[:, m], 'o', ms=5, color=STATE_COLOURS[state], label=state)
+            x += len(f) + 1
+        ax.set_title(f'Mode {m+1}', fontsize=10)
         ax.set_ylabel('Frequency (Hz)')
-        ax.set_title(mode_labels[mi], fontsize=10)
-        ax.set_xlabel('Test index')
-        ax.legend(fontsize=7, loc='best')
-        
-        # vertical line separating S1 and S2
-        ax.axvline(len(s1_vals) - 0.5, color='0.5', ls=':', lw=0.8)
-        ax.text(len(s1_vals)/2, ax.get_ylim()[1], 'S1', ha='center', fontsize=8, color='0.5')
-        ax.text(len(s1_vals) + len(s2_vals)/2, ax.get_ylim()[1], 'S2', ha='center', fontsize=8, color='0.5')
-    
-    plt.suptitle('Validation: S1 calibration vs S2 independent tests', fontsize=11)
-    plt.tight_layout()
-    plt.savefig('figures/fig_validation.png', dpi=300)
-    plt.close()
-    
-    print(f"  result: {'pass' if all_pass else 'partial'}")
-    return all_pass
+        ax.set_xticks([])
+    axes[0].legend(fontsize=7)
+    fig.suptitle(f'Prediction for one more test, calibrated on {CALIBRATION_STATE}', fontsize=11)
+    fig.tight_layout()
+    fig.savefig('figures/fig_validation.png', dpi=300)
+    plt.close(fig)
+    print("  saved fig_validation.png")
 
 
-def m5(ks, sigma):
-    """Geometric uncertainty propagation."""
-    print("\n" + "="*60)
-    print("  M5: uncertainty analysis")
-    print("="*60)
-    nom = {'L1': STOREY_HEIGHTS[0], 'L2': STOREY_HEIGHTS[1],
-           'L3': STOREY_HEIGHTS[2], 'd': COLUMN_DEPTH,
-           'b': COLUMN_WIDTH, 'E': E_MATERIAL, 'm': MASSES[0]}
-    tols = {'L1': TOL_L, 'L2': TOL_L, 'L3': TOL_L,
-            'd': TOL_D, 'b': TOL_B, 'E': 0, 'm': 0}
-    sens, f_nom, _ = sensitivity(nom, tols)
-    for p in ['d','L1','L2','L3','b']:
-        print(f"    {p:<5} dk_max = {sens[p]['dk_pct']:.1f}%")
-    f_mc, k_mc = propagate_geometric(nom, tols)
-    k_mc_std = np.std(k_mc, axis=0)
-    combined = np.sqrt(ks**2 + k_mc_std**2)
-    print(f"  BMU std:      [{ks[0]:>7,.0f}, {ks[1]:>7,.0f}, {ks[2]:>7,.0f}]")
-    print(f"  Geom std:     [{k_mc_std[0]:>7,.0f}, {k_mc_std[1]:>7,.0f}, {k_mc_std[2]:>7,.0f}]")
-    print(f"  Combined:     [{combined[0]:>7,.0f}, {combined[1]:>7,.0f}, {combined[2]:>7,.0f}]")
-
-    # tornado with only geometric params
-    fig, axes = plt.subplots(1, 3, figsize=(13, 4), sharey=True)
-    order = ['L1','L2','L3','d','b']
-    descs = {'d': 'Column depth', 'L1': 'Storey 1', 'L2': 'Storey 2',
-             'L3': 'Storey 3', 'b': 'Column width'}
-    for mode, ax in enumerate(axes):
-        vals = [sens[p]['df'][mode] for p in order]
-        colors = ['C3' if v > sigma[mode] else 'C0' if v > 0.01 else '0.7' for v in vals]
-        y = np.arange(len(order))
-        ax.barh(y, vals, color=colors, edgecolor='0.3', height=0.55)
-        ax.axvline(sigma[mode], color='green', ls=':', lw=1.2,
-                   label=f'sigma = {sigma[mode]:.3f}')
-        ax.set_yticks(y)
-        if mode == 0: ax.set_yticklabels([descs[p] for p in order])
-        ax.set_xlabel('Delta f (Hz)')
-        ax.set_title(f'Mode {mode+1}', fontsize=10)
-        ax.legend(fontsize=7, loc='lower right')
-    plt.suptitle('Sensitivity to geometric tolerances (E and mass fixed)', fontsize=11)
-    plt.tight_layout()
-    plt.savefig('figures/fig_sensitivity.png', dpi=300, bbox_inches='tight'); plt.close()
-    plot_budget(ks, k_mc_std, 'fig_uncertainty_budget.png')
+def m5(k_sd):
+    """
+    Spread of the geometry-based stiffness caused by measurement tolerances.
+    It belongs to k_ref only. The posterior does not use the geometry, so the two
+    spreads are shown side by side and are not added.
+    """
+    headline("M5: tolerances of the geometry")
+    nom = {'L1': COLUMN_LENGTHS[0], 'L2': COLUMN_LENGTHS[1], 'L3': COLUMN_LENGTHS[2],
+           'd': COLUMN_DEPTH, 'b': COLUMN_WIDTH}
+    tols = {'L1': TOL_L, 'L2': TOL_L, 'L3': TOL_L, 'd': TOL_D, 'b': TOL_B}
+    sens = sensitivity(nom, tols)
+    for p, s in sens.items():
+        print(f"    {p:<5} dk_max = {s['dk_pct']:.1f}%   df = " + ', '.join(f'{v:.3f}' for v in s['df']) + ' Hz')
+    k_mc = propagate_geometric(nom, tols)[1]
+    k_mc_sd = np.std(k_mc, axis=0)
+    print(f"  posterior std ({CALIBRATION_STATE}): " + ', '.join(f'{v:,.0f}' for v in k_sd) + ' N/m')
+    print("  k_ref std (geometry): " + ', '.join(f'{v:,.0f}' for v in k_mc_sd) + ' N/m')
+    plot_spread(k_sd, k_mc_sd, 'fig_stiffness_spread.png')
 
 
 if __name__ == '__main__':
-    print("="*60)
+    print("=" * 60)
     print("  digital twin for structural dynamics")
     print("  Osman Mukuk, Strathclyde 2025-26")
-    print("="*60)
-    sigma, f_meas, phi_exp, s1_data, s2_data = m1()
-    fg, mg = m2(phi_exp, f_meas)
-    samp, kp, ks, fp = m3(sigma, f_meas, phi_exp)
-    ok = m4(samp, f_meas, s1_data, s2_data)
-    m5(ks, sigma)
-    print("\n" + "="*60)
-    print(f"  k = [{kp[0]:,.0f} +/- {ks[0]:,.0f}, "
-          f"{kp[1]:,.0f} +/- {ks[1]:,.0f}, "
-          f"{kp[2]:,.0f} +/- {ks[2]:,.0f}] N/m")
-    print(f"  f = [{fp[0]:.2f}, {fp[1]:.2f}, {fp[2]:.2f}] Hz")
-    print(f"  validation: {'pass' if ok else 'partial'}")
-    print("="*60)
+    print("=" * 60)
+    results, summary = m1()
+    m2(summary[CALIBRATION_STATE])
+    samples = m3(summary)
+    m4(samples, results, summary)
+    m5(samples[CALIBRATION_STATE, BASES[0]].std(axis=0))
+    print("\n" + "=" * 60)
+    for (state, base), samp in samples.items():
+        km, ks = samp.mean(axis=0) / 1000, samp.std(axis=0) / 1000
+        print(f"  {state:<8}{base:<23} k = " + ', '.join(f'{a:.2f} +/- {b:.2f}' for a, b in zip(km, ks)) + " kN/m")
+    print("=" * 60)

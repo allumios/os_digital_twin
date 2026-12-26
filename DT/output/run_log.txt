@@ -1,0 +1,545 @@
+##########################################################################################
+#  run_digital_twin.py
+##########################################################################################
+============================================================
+  digital twin for structural dynamics
+  Osman Mukuk, Strathclyde 2025-26
+============================================================
+
+============================================================
+  M1: system identification
+============================================================
+  records read: 19
+  free decay window: 0.3 to 2.3 s after the table stops
+          record         stop, s  f1, f2, f3 (Hz)           zeta (%)             note
+  Dec     free_vib_r1      17.09  7.215  21.024  30.627    2.49  0.85  0.88    
+  Dec     free_vib_r2      17.50  7.214  21.021  30.631    2.46  0.88  0.90    
+  Dec     sine_7hz_r1      34.40  7.203  20.997  30.531    3.01  0.86  0.65    
+  Dec     sine_19hz_r1     32.10  7.202  20.969  30.550    2.46  0.77  0.77    
+  Dec     sine_30hz_r1     31.57  7.189  20.953  30.469    2.45  0.72  0.62    not used, floor sensor saturated
+  Dec     impact_r1         2.16  7.204  20.981  30.538    2.59  0.80  0.73    
+  Dec     eq_r1            44.03  7.235  20.954  30.313    0.07  0.01  0.01    not used, no clear free decay
+  Jan r1  free_vib_r1      21.21  7.135  20.969  30.402    2.49  0.88  0.47    
+  Jan r1  sine_7hz_r1      37.39  7.127  20.951  30.357    3.11  0.84  0.38    
+  Jan r1  sine_19hz_r1     36.41  7.127  20.914  30.352    2.50  0.79  0.38    
+  Jan r1  sine_30hz_r1     35.94  7.099  20.890  30.285    2.35  0.72  0.34    not used, floor sensor saturated
+  Jan r1  impact_r1         5.01  7.123  20.922  30.356    2.56  0.81  0.37    
+  Jan r1  eq_r1            46.47  7.191  21.005  30.479    1.59  0.71  0.46    small amplitude, not in the mean
+  Jan r2  free_vib_r2      22.47  7.084  20.881  30.348    2.55  0.83  0.40    
+  Jan r2  sine_7hz_r2      37.05  7.036  20.787  30.278    3.20  0.83  0.27    
+  Jan r2  sine_19hz_r2     37.95  7.039  20.773  30.285    2.49  0.80  0.36    
+  Jan r2  sine_30hz_r2     36.08  6.619  20.790  30.193    8.00  0.69  0.25    not used, floor sensor saturated
+  Jan r2  impact_r2         3.33  7.035  20.783  30.284    2.56  0.81  0.35    
+  Jan r2  eq_r2            46.27  7.148  20.906  30.357    1.66  0.41  0.58    small amplitude, not in the mean
+
+  Dec, tests per mode: [5, 5, 5]
+    f1 = 7.208 Hz   scatter of single tests 0.0062   window 0.0011   uncertainty of the mean 0.0030   zeta1 = 2.60 +/- 0.23 %
+    f2 = 20.998 Hz   scatter of single tests 0.0241   window 0.0029   uncertainty of the mean 0.0112   zeta2 = 0.83 +/- 0.04 %
+    f3 = 30.576 Hz   scatter of single tests 0.0495   window 0.0095   uncertainty of the mean 0.0241   zeta3 = 0.79 +/- 0.10 %
+    mode 1: floors 0.469, 0.811, 1.000   table / largest floor +0.0334 -0.0379i, u 0.0003
+    mode 2: floors 1.000, 0.445, -0.809   table / largest floor -0.0133 -0.0292i, u 0.0025
+    mode 3: floors -0.843, 1.000, -0.437   table / largest floor +0.0010 +0.0161i, u 0.0050
+
+  Jan r1, tests per mode: [4, 4, 4]
+    f1 = 7.128 Hz   scatter of single tests 0.0050   window 0.0018   uncertainty of the mean 0.0031   zeta1 = 2.67 +/- 0.30 %
+    f2 = 20.939 Hz   scatter of single tests 0.0258   window 0.0025   uncertainty of the mean 0.0131   zeta2 = 0.83 +/- 0.04 %
+    f3 = 30.367 Hz   scatter of single tests 0.0236   window 0.0055   uncertainty of the mean 0.0130   zeta3 = 0.40 +/- 0.05 %
+    mode 1: floors 0.474, 0.812, 1.000   table / largest floor +0.0335 -0.0356i, u 0.0001
+    mode 2: floors 1.000, 0.440, -0.810   table / largest floor -0.0118 -0.0265i, u 0.0035
+    mode 3: floors -0.804, 1.000, -0.446   table / largest floor +0.0020 +0.0123i, u 0.0024
+
+  Jan r2, tests per mode: [4, 4, 4]
+    f1 = 7.048 Hz   scatter of single tests 0.0238   window 0.0025   uncertainty of the mean 0.0122   zeta1 = 2.70 +/- 0.34 %
+    f2 = 20.806 Hz   scatter of single tests 0.0503   window 0.0016   uncertainty of the mean 0.0252   zeta2 = 0.82 +/- 0.01 %
+    f3 = 30.299 Hz   scatter of single tests 0.0331   window 0.0055   uncertainty of the mean 0.0174   zeta3 = 0.35 +/- 0.06 %
+    mode 1: floors 0.484, 0.817, 1.000   table / largest floor +0.0328 -0.0363i, u 0.0005
+    mode 2: floors 1.000, 0.424, -0.809   table / largest floor -0.0114 -0.0254i, u 0.0033
+    mode 3: floors -0.790, 1.000, -0.448   table / largest floor +0.0011 +0.0130i, u 0.0033
+  saved output/identified_modes.csv, output/state_frequencies.csv
+  saved fig_decay_windows.png
+  saved fig_frequencies.png
+  saved fig_damping.png
+
+============================================================
+  M2: forward model
+============================================================
+  floor masses 5.90, 5.90, 5.84 kg
+  measured: 7.128, 20.939, 30.367 Hz (Jan r1)
+  free length of storey 1 152.4 mm: k_ref = 82,508, 82,345, 83,161 N/m
+    predicted 8.40, 23.56, 33.96 Hz, against the measured values +17.9 %, +12.5 %, +11.8 %
+  133.7 mm, to the top of the brackets: k_ref = 122,195, 82,345, 83,161 N/m
+    predicted 9.24, 25.33, 34.96 Hz, against the measured values +29.6 %, +21.0 %, +15.1 %
+  157.8 mm, to the upper bolt row: k_ref = 74,324, 82,345, 83,161 N/m
+    predicted 8.16, 23.14, 33.79 Hz, against the measured values +14.5 %, +10.5 %, +11.3 %
+  184.5 mm, clear height above the table, not a free length: k_ref = 46,501, 82,345, 83,161 N/m
+    predicted 7.01, 21.61, 33.28 Hz, against the measured values -1.6 %, +3.2 %, +9.6 %
+
+============================================================
+  M3: Bayesian model updating
+============================================================
+
+  Dec, fixed base: target [ 7.208 20.998 30.576] Hz, uncertainty [0.003  0.0112 0.0241] Hz
+  stage  1: p = 0.0527, k = [101556, 138732, 109974], std = [60078, 61899, 55826], acc = 74.8%
+  stage  2: p = 0.0990, k = [78870, 110153, 84623], std = [45123, 60150, 41572], acc = 58.4%
+  stage  3: p = 0.1481, k = [67469, 84238, 72332], std = [30391, 45997, 24608], acc = 43.4%
+  stage  4: p = 0.2081, k = [63017, 69002, 70684], std = [18820, 26484, 13272], acc = 30.6%
+  stage  5: p = 0.2907, k = [59101, 64192, 72603], std = [8775, 11999, 6754], acc = 26.9%
+  stage  6: p = 0.4034, k = [57421, 63869, 73297], std = [2956, 5280, 3086], acc = 36.1%
+  stage  7: p = 0.6072, k = [56990, 64194, 73229], std = [623, 1182, 841], acc = 67.0%
+  stage  8: p = 1.0000, k = [56970, 64212, 73225], std = [203, 417, 297], acc = 84.1%
+    k1 = 56,970 +/- 203 N/m, 95 %: 56,590 to 57,382 (bottom)
+    k2 = 64,212 +/- 417 N/m, 95 %: 63,393 to 64,998 (middle)
+    k3 = 73,225 +/- 297 N/m, 95 %: 72,625 to 73,834 (top)
+    correlations: -0.804, 0.251, -0.625
+    frequencies at the mean: 7.208, 20.999, 30.574 Hz
+    MAC: 1.000, 0.987, 0.982   largest shape error: 0.03, 0.16, 0.18
+
+  Dec, measured table motion: target [ 7.208 20.998 30.576] Hz, uncertainty [0.003  0.0112 0.0241] Hz
+  stage  1: p = 0.0528, k = [101180, 139009, 109969], std = [59966, 60711, 54891], acc = 75.7%
+  stage  2: p = 0.0988, k = [81662, 112066, 86151], std = [47224, 60120, 42420], acc = 59.6%
+  stage  3: p = 0.1487, k = [70684, 85413, 71046], std = [29717, 47435, 23836], acc = 42.1%
+  stage  4: p = 0.2082, k = [66669, 71125, 67878], std = [19617, 27752, 13807], acc = 31.0%
+  stage  5: p = 0.2850, k = [63070, 66949, 68697], std = [12212, 13569, 7862], acc = 25.8%
+  stage  6: p = 0.4061, k = [60794, 66555, 68942], std = [4361, 4095, 3396], acc = 33.0%
+  stage  7: p = 0.6222, k = [60167, 67023, 68857], std = [650, 978, 741], acc = 67.7%
+  stage  8: p = 1.0000, k = [60152, 67020, 68858], std = [225, 390, 301], acc = 83.8%
+    k1 = 60,152 +/- 225 N/m, 95 %: 59,704 to 60,614 (bottom)
+    k2 = 67,020 +/- 390 N/m, 95 %: 66,291 to 67,787 (middle)
+    k3 = 68,858 +/- 301 N/m, 95 %: 68,264 to 69,472 (top)
+    correlations: -0.718, -0.012, -0.470
+
+  Jan r1, fixed base: target [ 7.128 20.939 30.367] Hz, uncertainty [0.0031 0.0131 0.013 ] Hz
+  stage  1: p = 0.0668, k = [102144, 136636, 110858], std = [59615, 63105, 55700], acc = 75.3%
+  stage  2: p = 0.1226, k = [80285, 105892, 86520], std = [46697, 59161, 41950], acc = 59.2%
+  stage  3: p = 0.1786, k = [67707, 81541, 73244], std = [30213, 45575, 23331], acc = 40.7%
+  stage  4: p = 0.2443, k = [61682, 66328, 72569], std = [16609, 28166, 12021], acc = 29.1%
+  stage  5: p = 0.3386, k = [58339, 61178, 74949], std = [8919, 13747, 6716], acc = 23.3%
+  stage  6: p = 0.4786, k = [56694, 60567, 75152], std = [2428, 3363, 3147], acc = 30.2%
+  stage  7: p = 0.7243, k = [56242, 61087, 74822], std = [588, 1188, 1109], acc = 66.7%
+  stage  8: p = 1.0000, k = [56197, 61196, 74722], std = [248, 562, 551], acc = 80.5%
+    k1 = 56,197 +/- 248 N/m, 95 %: 55,758 to 56,668 (bottom)
+    k2 = 61,196 +/- 562 N/m, 95 %: 60,182 to 62,248 (middle)
+    k3 = 74,722 +/- 551 N/m, 95 %: 73,728 to 75,699 (top)
+    correlations: -0.784, 0.635, -0.928
+    frequencies at the mean: 7.128, 20.940, 30.366 Hz
+    MAC: 1.000, 0.979, 0.979   largest shape error: 0.03, 0.19, 0.18
+  saved fig_mode_shapes.png
+  saved fig_prior_posterior.png
+  saved fig_marginals.png
+  saved fig_pairwise.png
+  saved fig_3d.png
+  saved fig_freq_comp.png
+  saved fig_convergence.png
+
+  Jan r1, measured table motion: target [ 7.128 20.939 30.367] Hz, uncertainty [0.0031 0.0131 0.013 ] Hz
+  stage  1: p = 0.0675, k = [100600, 137865, 110021], std = [59100, 62542, 54511], acc = 75.2%
+  stage  2: p = 0.1242, k = [79643, 107794, 84654], std = [44965, 61433, 40206], acc = 58.7%
+  stage  3: p = 0.1832, k = [71601, 79582, 72663], std = [30572, 45353, 23592], acc = 42.3%
+  stage  4: p = 0.2534, k = [66057, 66583, 70054], std = [20129, 24554, 12794], acc = 29.9%
+  stage  5: p = 0.3481, k = [61556, 63439, 70679], std = [9943, 10799, 7282], acc = 24.1%
+  stage  6: p = 0.4828, k = [59648, 63882, 70591], std = [4628, 4555, 4048], acc = 28.8%
+  stage  7: p = 0.7115, k = [58908, 64699, 69922], std = [635, 1167, 1196], acc = 56.9%
+  stage  8: p = 1.0000, k = [58888, 64762, 69853], std = [202, 414, 454], acc = 80.8%
+    k1 = 58,888 +/- 202 N/m, 95 %: 58,510 to 59,308 (bottom)
+    k2 = 64,762 +/- 414 N/m, 95 %: 63,928 to 65,564 (middle)
+    k3 = 69,853 +/- 454 N/m, 95 %: 69,013 to 70,769 (top)
+    correlations: -0.704, 0.425, -0.841
+
+  Jan r2, fixed base: target [ 7.048 20.806 30.299] Hz, uncertainty [0.0122 0.0252 0.0174] Hz
+  stage  1: p = 0.0692, k = [99876, 134965, 110206], std = [58985, 62435, 54842], acc = 75.2%
+  stage  2: p = 0.1290, k = [78421, 105247, 85000], std = [45737, 59424, 39789], acc = 59.7%
+  stage  3: p = 0.1908, k = [66806, 79491, 72321], std = [30130, 44367, 23733], acc = 44.6%
+  stage  4: p = 0.2673, k = [60586, 65324, 71283], std = [18092, 24855, 12228], acc = 34.1%
+  stage  5: p = 0.3851, k = [56381, 59842, 74904], std = [7663, 8783, 6837], acc = 37.5%
+  stage  6: p = 0.5875, k = [54881, 59614, 75751], std = [2034, 3706, 3590], acc = 58.4%
+  stage  7: p = 0.9541, k = [54387, 60497, 75080], std = [549, 1428, 1410], acc = 78.6%
+  stage  8: p = 1.0000, k = [54412, 60502, 75060], std = [517, 1368, 1350], acc = 81.3%
+    k1 = 54,412 +/- 517 N/m, 95 %: 53,542 to 55,625 (bottom)
+    k2 = 60,502 +/- 1,368 N/m, 95 %: 57,151 to 62,566 (middle)
+    k3 = 75,060 +/- 1,350 N/m, 95 %: 72,848 to 78,283 (top)
+    correlations: -0.487, 0.388, -0.978
+    frequencies at the mean: 7.048, 20.815, 30.295 Hz
+    MAC: 1.000, 0.978, 0.978   largest shape error: 0.03, 0.19, 0.18
+
+  Jan r2, measured table motion: target [ 7.048 20.806 30.299] Hz, uncertainty [0.0122 0.0252 0.0174] Hz
+  stage  1: p = 0.0687, k = [98419, 135890, 111304], std = [59174, 61954, 55225], acc = 74.8%
+  stage  2: p = 0.1270, k = [76470, 108112, 87319], std = [43652, 60335, 42923], acc = 59.7%
+  stage  3: p = 0.1913, k = [67952, 80317, 73116], std = [29487, 44018, 24401], acc = 45.6%
+  stage  4: p = 0.2703, k = [61822, 67393, 69687], std = [16387, 24642, 12552], acc = 37.0%
+  stage  5: p = 0.3833, k = [58757, 63344, 70394], std = [8267, 9227, 6983], acc = 36.2%
+  stage  6: p = 0.5585, k = [57128, 63688, 70566], std = [3373, 3279, 3461], acc = 52.6%
+  stage  7: p = 0.8967, k = [56714, 64376, 70088], std = [719, 977, 1156], acc = 77.5%
+  stage  8: p = 1.0000, k = [56737, 64406, 70044], std = [571, 788, 949], acc = 81.0%
+    k1 = 56,737 +/- 571 N/m, 95 %: 55,686 to 57,739 (bottom)
+    k2 = 64,406 +/- 788 N/m, 95 %: 62,685 to 65,774 (middle)
+    k3 = 70,044 +/- 949 N/m, 95 %: 68,431 to 72,043 (top)
+    correlations: -0.015, -0.201, -0.924
+
+  saved output/posterior.csv
+  note: the intervals hold for the model they belong to. A wrong model or mass
+  shifts k by more than their width, see run_stiffness_bounds.py.
+
+============================================================
+  M4: validation of the frequencies
+============================================================
+  one test left out, predicted from the others of the same state
+    Dec      inside: f1 5/5, f2 5/5, f3 5/5
+    Jan r1   inside: f1 4/4, f2 4/4, f3 3/4
+    Jan r2   inside: f1 3/4, f2 3/4, f3 3/4
+    all      inside: 35 of 39
+  one more test in the state Jan r1, 95 %: [7.11, 7.15], [20.84, 21.05], [30.28, 30.46] Hz
+    Dec      inside: f1 0/5, f2 5/5, f3 0/5   (other state)
+    Jan r1   inside: f1 4/4, f2 4/4, f3 4/4   (calibration data)
+    Jan r2   inside: f1 0/4, f2 1/4, f3 4/4   (other state)
+  saved fig_validation.png
+
+============================================================
+  M5: tolerances of the geometry
+============================================================
+    L1    dk_max = 1.0%   df = 0.023, 0.041, 0.018 Hz
+    L2    dk_max = 1.0%   df = 0.014, 0.013, 0.090 Hz
+    L3    dk_max = 1.0%   df = 0.004, 0.062, 0.060 Hz
+    d     dk_max = 0.9%   df = 0.037, 0.102, 0.148 Hz
+    b     dk_max = 0.4%   df = 0.017, 0.046, 0.067 Hz
+  posterior std (Jan r1): 248, 562, 551 N/m
+  k_ref std (geometry): 643, 652, 657 N/m
+  saved fig_stiffness_spread.png
+
+============================================================
+  Dec     fixed base              k = 56.97 +/- 0.20, 64.21 +/- 0.42, 73.23 +/- 0.30 kN/m
+  Dec     measured table motion   k = 60.15 +/- 0.22, 67.02 +/- 0.39, 68.86 +/- 0.30 kN/m
+  Jan r1  fixed base              k = 56.20 +/- 0.25, 61.20 +/- 0.56, 74.72 +/- 0.55 kN/m
+  Jan r1  measured table motion   k = 58.89 +/- 0.20, 64.76 +/- 0.41, 69.85 +/- 0.45 kN/m
+  Jan r2  fixed base              k = 54.41 +/- 0.52, 60.50 +/- 1.37, 75.06 +/- 1.35 kN/m
+  Jan r2  measured table motion   k = 56.74 +/- 0.57, 64.41 +/- 0.79, 70.04 +/- 0.95 kN/m
+============================================================
+
+##########################################################################################
+#  sensor_checks.py
+##########################################################################################
+Sensor gains relative to the table sensor, floors 1 to 3
+  Dec     free_vib_r1  2 Hz    0.9565  1.0241  1.0295
+  Dec     free_vib_r2  2 Hz    0.9555  1.0237  1.0284
+  Dec     eq_r1        1-3 Hz  0.9531  1.0215  1.0253
+  Jan r1  free_vib_r1  2 Hz    0.9531  1.0234  1.0268
+  Jan r1  eq_r1        1-3 Hz  0.9534  1.0230  1.0267
+  Jan r2  free_vib_r2  2 Hz    0.9546  1.0247  1.0281
+  Jan r2  eq_r2        1-3 Hz  0.9560  1.0273  1.0301
+  mean                         0.9546  1.0240  1.0278
+  largest difference from config.py 0.32 %, tolerance 0.5 %
+  saved output/sensor_gains.csv, output/earthquake_balance.csv
+
+##########################################################################################
+#  run_stiffness_bounds.py
+##########################################################################################
+Stiffness from every mode, kN/m (storeys 1 to 3)
+  December                mode 1: 63.0 / 63.9 / 63.2   mode 2: 65.5 / 65.6 / 65.5   mode 3: 71.0 / 67.2 / 65.5
+  January, repetition 1   mode 1: 61.1 / 63.1 / 62.4   mode 2: 64.6 / 65.8 / 65.4   mode 3: 65.2 / 66.6 / 65.5
+  January, repetition 2   mode 1: 58.8 / 62.9 / 62.5   mode 2: 62.3 / 65.8 / 65.4   mode 3: 63.0 / 66.6 / 65.5
+
+Bounds, kN/m (joint 95 %, storeys 1 to 3)
+  December                [57.8, 68.2] [59.1, 69.8] [60.0, 70.7]   mass and gain known: [60.1, 65.9] [61.6, 66.8] [62.0, 68.1]
+  January, repetition 1   [56.1, 66.3] [58.5, 69.1] [59.9, 70.6]   mass and gain known: [58.1, 64.1] [60.9, 66.1] [61.9, 67.5]
+  January, repetition 2   [54.0, 63.8] [58.4, 69.0] [59.9, 70.6]   mass and gain known: [55.9, 61.7] [60.8, 66.0] [61.9, 67.5]
+  January, both           [54.0, 66.3] [58.4, 69.1] [59.9, 70.6]
+  model tolerance 2 eps0, %: 2.5 / 3.1 / 4.8
+
+What makes the bounds wide, half-width in %, January, repetition 1
+  model error     2.5 / 3.0 / 2.4
+  + test scatter  4.9 / 4.2 / 4.3
+  + sensor gain   5.6 / 5.5 / 5.4
+  + floor mass    8.3 / 8.3 / 8.2
+
+Choice of the model tolerance (factor on eps0), January, repetition 1
+  factor 1  6.5 / 5.7 / 5.8 %   [57.6, 65.6] [60.8, 68.0] [61.5, 69.0] kN/m
+  factor 2  8.3 / 8.3 / 8.2 %   [56.1, 66.3] [58.5, 69.1] [59.9, 70.6] kN/m
+  factor 3  9.8 / 10.8 / 10.6 %   [55.1, 67.1] [56.5, 70.1] [58.3, 72.2] kN/m
+
+Choice of the gain tolerance, January, both repetitions, kN/m
+  +/- 0.5 %  [54.0, 66.3] [58.4, 69.1] [59.9, 70.6]
+  +/- 1.0 %  [53.7, 66.8] [58.4, 70.3] [59.8, 70.6]
+  +/- 2.0 %  [53.3, 67.8] [58.4, 72.1] [59.8, 70.6]
+
+Change of k between states, % (95 % t interval, modes 1 and 2)
+  Dec to Jan r1: [-3.5, -0.6] [-1.9, +1.3] [-2.4, +0.4]
+  Jan r1 to Jan r2: [-5.5, -2.1] [-1.5, +1.0] [-2.2, +2.4]
+  Dec to Jan r2: [-8.0, -3.9] [-2.3, +1.3] [-2.9, +0.4]
+
+December values inside intervals found from January
+  t interval for one more test, frequency: 9 of 13   [6.96, 7.22] [20.67, 21.07] [30.21, 30.46] Hz
+  set, frequency: 13 of 13   [6.88, 7.32] [19.96, 21.42] [28.91, 30.98] Hz
+  set, k from the three modes: 8 of 9   [54.0, 66.3] [58.4, 69.1] [59.9, 70.6] kN/m
+  set, k from the earthquake record: 23 of 25   
+  set, mass and gain fixed, k from the three modes: 6 of 9   [55.9, 64.1] [60.8, 66.1] [61.9, 67.5] kN/m
+  set, mass and gain fixed, k from the earthquake record: 19 of 25   
+
+  saved output/stiffness_bounds.csv, fig_stiffness_bounds.png, fig_force_over_drift.png
+
+Simulated frames with a known answer
+  2400 frames, 319 of them with mode disagreement up to 1.5 x the measured one
+  eps0 median, %: 1.6 / 2.5 / 5.1
+  method | coverage k1 / k2 / k3, % | joint, % | joint in the subset, % | median half-width, %
+  fixed base | 3.9 / 32.8 / 0.3 | 0.3 | 0.0 | 1.4 / 2.5 / 2.7
+  shapes, scatter only | 18.6 / 13.8 / 18.5 | 0.9 | 1.6 | 0.9 / 0.5 / 0.6
+  set, no mass or gain | 97.0 / 99.5 / 93.7 | 90.3 | 73.0 | 4.9 / 6.7 / 7.4
+  set, factor 1 | 100.0 / 100.0 / 89.7 | 89.7 | 95.0 | 6.4 / 7.1 / 7.0
+  set, factor 2 | 100.0 / 100.0 / 99.9 | 99.9 | 100.0 | 8.4 / 11.0 / 12.4
+  change of k between states | 100.0 / 99.9 / 99.8 | | | 1.9 / 1.8 / 2.1
+
+##########################################################################################
+#  run_moving_base.py
+##########################################################################################
+
+Dec: f = [ 7.208 20.998 30.576] Hz
+  table / largest floor = [ 0.0334-0.0379j -0.0133-0.0292j  0.001 +0.0161j]
+  k in kN/m             k1    k2    k3   k3/k1    chi2 dof   ln ev
+  3 freq., fixed    57.0  64.2  73.2   1.29
+  3 freq., table    60.1  67.0  68.9   1.14
+  fixed             60.1  69.0  64.5   1.07   473.7  6   -221.7   
+  table             63.7  67.6  64.9   1.02   135.5  6    -52.9   
+  table+rock        65.5  68.1  65.5   1.00    27.2  5     -1.0   c_rock=7.59e-06
+  table+soft        65.9  67.8  65.3   0.99    21.9  5      1.1   s=0.0501
+  table+freq        66.0  66.5  64.7   0.98    17.3  5      3.0   b=0.042
+  table+mass        64.1  69.7  69.5   1.08    15.1  4      0.5   r2=1.05  r3=1.07
+  fixed+mass        62.3  71.8  72.7   1.17     2.8  4      6.8   r2=1.09  r3=1.11
+  damping measured  [2.6  0.83 0.79] %
+  from table motion [2.38 0.5  0.11] %, +/- [0.11 0.03 0.03]
+
+Jan r1: f = [ 7.128 20.939 30.367] Hz
+  table / largest floor = [ 0.0335-0.0356j -0.0118-0.0265j  0.002 +0.0123j]
+  k in kN/m             k1    k2    k3   k3/k1    chi2 dof   ln ev
+  3 freq., fixed    56.2  61.2  74.7   1.33
+  3 freq., table    58.9  64.8  69.9   1.19
+  fixed             58.3  67.9  64.7   1.11   493.1  6   -231.4   
+  table             62.0  66.6  65.1   1.05   124.3  6    -47.2   
+  table+rock        64.0  66.9  65.7   1.03     5.8  5      9.7   c_rock=8.21e-06
+  table+soft        64.5  66.6  65.5   1.02     1.0  5     11.6   s=0.0529
+  table+freq        64.5  65.3  64.9   1.01     4.5  5      9.4   b=0.0428
+  table+mass        62.6  68.4  69.6   1.11     3.9  4      6.0   r2=1.05  r3=1.07
+  fixed+mass        60.7  70.6  73.0   1.20    22.7  4     -3.2   r2=1.09  r3=1.12
+  damping measured  [2.67 0.83 0.4 ] %
+  from table motion [2.23 0.46 0.08] %, +/- [0.27 0.07 0.04]
+
+Jan r2: f = [ 7.048 20.806 30.299] Hz
+  table / largest floor = [ 0.0328-0.0363j -0.0114-0.0254j  0.0011+0.013j ]
+  k in kN/m             k1    k2    k3   k3/k1    chi2 dof   ln ev
+  3 freq., fixed    54.3  60.7  74.9   1.38
+  3 freq., table    56.7  64.5  70.0   1.23
+  fixed             56.6  67.8  64.9   1.15   433.1  6   -201.5   
+  table             59.8  66.6  65.1   1.09   121.3  6    -45.8   
+  table+rock        61.6  66.9  65.7   1.07     7.7  5      8.8   c_rock=8.61e-06
+  table+soft        62.2  66.6  65.5   1.05     0.9  5     11.6   s=0.0554
+  table+freq        62.2  65.2  64.8   1.04     5.9  5      8.7   b=0.0448
+  table+mass        60.2  68.5  69.7   1.16     4.1  4      5.9   r2=1.05  r3=1.07
+  fixed+mass        58.4  70.5  72.9   1.25    21.5  4     -2.6   r2=1.09  r3=1.11
+  damping measured  [2.7  0.82 0.35] %
+  from table motion [2.27 0.43 0.08] %, +/- [0.21 0.06 0.03]
+
+Table as a degree of freedom: m = 83 kg, k = 543 kN/m, c = 12.0 kN s/m
+  Dec            f predicted / measured - 1 = [ 0.6  0.1 -0. ] %,  damping [2.16 0.56 0.07] %
+  Jan r1         f predicted / measured - 1 = [0.7 0.  0.1] %,  damping [2.11 0.55 0.07] %
+  Jan r2         f predicted / measured - 1 = [ 0.7 -0.   0.1] %,  damping [2.07 0.53 0.06] %
+
+All states together, gain sd 1 %
+  fixed       chi2  1400.0  dof 18  p = 1.4e-286    60.1  69.0  64.5  |   58.3  67.9  64.7  |   56.6  67.8  64.9   k3/k1 1.07 1.11 1.15   
+  table       chi2   381.2  dof 18  p = 7.7e-70    63.7  67.6  64.9  |   62.0  66.6  65.1  |   59.8  66.6  65.1   k3/k1 1.02 1.05 1.09   
+  table+rock  chi2    41.6  dof 17  p = 7.7e-04    65.6  68.1  65.5  |   64.0  66.9  65.7  |   61.5  66.9  65.7   k3/k1 1.00 1.03 1.07   c_rock=8.12e-06
+  table+soft  chi2    24.5  dof 17  p = 1.1e-01    66.0  67.9  65.3  |   64.4  66.6  65.5  |   62.0  66.6  65.4   k3/k1 0.99 1.02 1.05   s=0.0528
+  table+freq  chi2    28.0  dof 17  p = 4.5e-02    66.1  66.5  64.7  |   64.5  65.3  64.9  |   62.1  65.3  64.8   k3/k1 0.98 1.01 1.04   b=0.0433
+  table+mass  chi2    23.4  dof 16  p = 1.0e-01    64.1  69.7  69.5  |   62.6  68.5  69.7  |   60.2  68.4  69.7   k3/k1 1.08 1.11 1.16   r2=1.05  r3=1.07
+  fixed+mass  chi2    47.1  dof 16  p = 6.5e-05    62.4  71.8  72.7  |   60.7  70.6  72.9  |   58.4  70.5  72.9   k3/k1 1.17 1.20 1.25   r2=1.09  r3=1.12
+
+All states together, gain sd 0.5 %
+  fixed       chi2  1421.1  dof 18  p = 4.2e-291    60.1  68.9  64.5  |   58.4  67.8  64.7  |   56.6  67.8  64.9   k3/k1 1.07 1.11 1.15   
+  table       chi2   390.4  dof 18  p = 9.0e-72    63.8  67.5  64.9  |   62.0  66.5  65.1  |   59.8  66.6  65.1   k3/k1 1.02 1.05 1.09   
+  table+rock  chi2    50.9  dof 17  p = 3.1e-05    65.6  68.0  65.5  |   64.0  66.9  65.7  |   61.5  66.8  65.7   k3/k1 1.00 1.03 1.07   c_rock=8.09e-06
+  table+soft  chi2    34.0  dof 17  p = 8.4e-03    66.1  67.8  65.3  |   64.4  66.6  65.5  |   62.0  66.6  65.4   k3/k1 0.99 1.02 1.06   s=0.0526
+  table+freq  chi2    36.3  dof 17  p = 4.1e-03    66.1  66.4  64.7  |   64.5  65.3  64.9  |   62.1  65.3  64.8   k3/k1 0.98 1.01 1.04   b=0.0432
+  table+mass  chi2    41.8  dof 16  p = 4.3e-04    64.1  69.6  69.2  |   62.5  68.4  69.4  |   60.1  68.4  69.4   k3/k1 1.08 1.11 1.15   r2=1.05  r3=1.07
+  fixed+mass  chi2    93.7  dof 16  p = 5.3e-13    62.2  71.7  72.3  |   60.5  70.5  72.5  |   58.3  70.4  72.5   k3/k1 1.16 1.20 1.24   r2=1.08  r3=1.11
+
+Mode 1 against amplitude, January
+  repeat  test        amp    f, Hz  table ratio      softer, %  zeta, %  from table
+  1       sine_7hz   1.960  7.127  0.034-0.043j     5.1      3.11      2.68
+  1       impact     0.597  7.123  0.033-0.028j     5.2      2.56      1.76
+  1       free_vib   0.541  7.135  0.034-0.036j     4.8      2.49      2.23
+  1       eq         0.024  7.191  0.028-0.022j     4.0      1.59      1.39
+  2       sine_7hz   1.914  7.036  0.033-0.042j     5.5      3.20      2.63
+  2       impact     0.577  7.035  0.032-0.031j     5.7      2.56      1.91
+  2       free_vib   0.540  7.084  0.033-0.036j     4.2      2.55      2.24
+  2       eq         0.023  7.148  0.028-0.023j     3.1      1.66      1.43
+
+Earthquake records, 90 band values, k in kN/m
+  table       scatter 3.2 %    65.6  64.7  65.2  |   63.5  64.3  65.1  |   60.6  64.4  65.1   k3/k1 0.99 1.03 1.07   
+  table+rock  scatter 2.4 %    66.4  65.7  66.8  |   64.3  65.4  66.8  |   61.3  65.5  66.7   k3/k1 1.01 1.04 1.09   c_rock=5.4e-06
+  table+freq  scatter 2.0 %    66.5  65.3  65.7  |   64.3  65.0  65.6  |   61.4  65.1  65.6   k3/k1 0.99 1.02 1.07   b=0.038
+
+Sensitivity of table, k1 k2 k3 in kN/m
+  reference                63.7  67.6  64.9  |   62.0  66.6  65.1  |   59.8  66.6  65.1
+  tolerance of f x 2       64.6  66.7  64.4  |   62.8  65.8  64.6  |   60.4  65.8  64.5
+  tolerance of f x 0.5     63.2  68.0  65.5  |   61.5  66.9  65.7  |   59.8  66.9  65.4
+  tolerance of shapes x 0.5 64.7  66.5  64.8  |   63.1  65.7  64.8  |   60.9  65.8  64.8
+  tolerance of shapes x 3  61.5  68.3  66.4  |   60.0  66.8  66.8  |   57.8  66.8  66.7
+  gain sd 2 %              63.7  67.6  64.9  |   62.0  66.5  65.1  |   59.8  66.6  65.1
+  heights -5 %             63.7  67.6  64.9  |   62.0  66.6  65.1  |   59.8  66.6  65.1
+  bare plates 5.36 kg      58.0  61.5  59.3  |   56.4  60.5  59.5  |   54.4  60.5  59.5
+  floor 1 lighter by 2 %   62.5  67.0  65.2  |   60.9  66.0  65.4  |   58.6  65.9  65.4
+  all amplitudes > 0.3     63.7  67.6  65.0  |   62.0  66.6  65.1  |   59.8  66.6  65.1
+  without free_vib         63.6  67.2  64.9  |   61.9  66.5  65.0  |   59.2  66.5  65.0
+  without sine_7hz         63.6  67.7  65.0  |   61.8  66.6  65.1  |   60.2  66.6  65.2
+  without sine_19hz        63.7  67.7  65.0  |   62.1  66.5  65.2  |   60.5  66.5  65.2
+  without impact           63.5  67.5  65.1  |   61.8  66.6  65.2  |   60.3  66.6  65.1
+
+Sensitivity of table+soft, k1 k2 k3 in kN/m
+  reference                65.9  67.8  65.3  |   64.4  66.6  65.5  |   62.1  66.6  65.5
+  tolerance of f x 2       66.3  67.5  65.3  |   64.6  66.5  65.5  |   62.3  66.5  65.5
+  tolerance of f x 0.5     65.5  68.2  65.2  |   64.3  66.8  65.5  |   62.1  66.7  65.5
+  tolerance of shapes x 0.5 66.0  67.5  65.5  |   64.6  66.5  65.5  |   62.3  66.5  65.5
+  tolerance of shapes x 3  65.3  68.3  65.2  |   64.2  66.8  65.5  |   62.0  66.7  65.5
+  gain sd 2 %              65.9  67.9  65.3  |   64.4  66.6  65.5  |   62.1  66.6  65.5
+  heights -5 %             65.9  67.8  65.3  |   64.4  66.6  65.5  |   62.1  66.6  65.5
+  bare plates 5.36 kg      59.7  61.7  59.6  |   58.4  60.6  59.8  |   56.3  60.6  59.8
+  floor 1 lighter by 2 %   63.9  67.2  65.4  |   62.5  66.0  65.7  |   60.3  66.0  65.6
+  all amplitudes > 0.3     65.8  67.8  65.4  |   64.4  66.6  65.5  |   62.1  66.6  65.5
+  without free_vib         66.0  67.6  65.1  |   64.6  66.6  65.4  |   61.9  66.6  65.4
+  without sine_7hz         65.9  67.9  65.3  |   64.4  66.7  65.5  |   62.2  66.6  65.5
+  without sine_19hz        65.8  67.8  65.4  |   64.3  66.6  65.6  |   62.1  66.5  65.5
+  without impact           65.8  67.8  65.4  |   64.5  66.7  65.5  |   62.4  66.6  65.4
+
+##########################################################################################
+#  run_response.py
+##########################################################################################
+Floor response to the earthquake record, floors 1 / 2 / 3
+
+  December
+  stiffness     damping, %          error energy, %   rms ratio             peak ratio
+  table motion  0.2, all modes      15 / 17 / 17      1.10 / 1.08 / 1.06    1.04 / 1.01 / 0.98
+  table motion  0.3, all modes      7 / 8 / 9         1.03 / 0.99 / 0.97    1.00 / 0.96 / 0.95
+  table motion  0.4, all modes      6 / 7 / 7         0.99 / 0.95 / 0.93    0.96 / 0.94 / 0.93
+  table motion  0.5, all modes      6 / 7 / 8         0.96 / 0.92 / 0.90    0.93 / 0.92 / 0.91
+  table motion  0.6, all modes      7 / 9 / 10        0.94 / 0.89 / 0.87    0.89 / 0.91 / 0.89
+  table motion  2.60 / 0.83 / 0.79  29 / 37 / 39      0.81 / 0.74 / 0.71    0.79 / 0.75 / 0.71
+  fixed base    0.4, all modes      122 / 140 / 136   1.49 / 1.50 / 1.46    1.04 / 1.07 / 1.04
+  fixed base    2.60 / 0.83 / 0.79  45 / 55 / 56      0.93 / 0.86 / 0.82    0.80 / 0.77 / 0.74
+  fitted to this record: k = 62.8 / 63.3 / 68.5 kN/m, damping 0.30 / 0.31 / 1.81 %, error 1 / 1 / 1 %
+
+  January, repetition 1
+  stiffness     damping, %          error energy, %   rms ratio             peak ratio
+  table motion  0.2, all modes      5 / 4 / 4         1.03 / 1.01 / 0.99    1.00 / 0.99 / 0.96
+  table motion  0.3, all modes      4 / 3 / 3         1.02 / 1.00 / 0.98    0.98 / 0.97 / 0.95
+  table motion  0.4, all modes      3 / 2 / 3         1.01 / 0.99 / 0.97    0.96 / 0.96 / 0.94
+  table motion  0.5, all modes      3 / 3 / 3         1.00 / 0.98 / 0.96    0.93 / 0.95 / 0.93
+  table motion  0.6, all modes      4 / 3 / 4         1.00 / 0.97 / 0.95    0.91 / 0.94 / 0.91
+  table motion  2.67 / 0.83 / 0.40  24 / 30 / 32      0.85 / 0.79 / 0.77    0.82 / 0.81 / 0.76
+  fixed base    0.4, all modes      207 / 252 / 243   1.78 / 1.89 / 1.84    1.43 / 1.52 / 1.46
+  fixed base    2.67 / 0.83 / 0.40  43 / 53 / 54      0.95 / 0.92 / 0.88    0.95 / 0.95 / 0.89
+  fitted to this record: k = 59.1 / 65.1 / 70.5 kN/m, damping 0.38 / 0.36 / 0.26 %, error 1 / 1 / 1 %
+
+  January, repetition 2
+  stiffness     damping, %          error energy, %   rms ratio             peak ratio
+  table motion  0.2, all modes      9 / 6 / 6         1.07 / 1.06 / 1.04    1.01 / 1.00 / 0.98
+  table motion  0.3, all modes      6 / 4 / 4         1.05 / 1.03 / 1.01    0.99 / 0.99 / 0.97
+  table motion  0.4, all modes      4 / 3 / 3         1.03 / 1.02 / 1.00    0.98 / 0.98 / 0.96
+  table motion  0.5, all modes      4 / 3 / 3         1.02 / 1.00 / 0.98    0.98 / 0.97 / 0.95
+  table motion  0.6, all modes      4 / 3 / 4         1.01 / 0.99 / 0.97    0.99 / 0.97 / 0.94
+  table motion  2.70 / 0.82 / 0.35  22 / 26 / 28      0.87 / 0.82 / 0.79    0.88 / 0.85 / 0.81
+  fixed base    0.4, all modes      206 / 252 / 242   1.79 / 1.90 / 1.85    1.69 / 1.77 / 1.69
+  fixed base    2.70 / 0.82 / 0.35  42 / 52 / 53      0.96 / 0.93 / 0.89    0.97 / 0.96 / 0.90
+  fitted to this record: k = 57.0 / 64.4 / 71.2 kN/m, damping 0.34 / 0.44 / 0.22 %, error 2 / 1 / 2 %
+
+  saved output/earthquake_response.csv and fig_earthquake_*.png
+
+##########################################################################################
+#  run_nested_sets.py
+##########################################################################################
+
+1. Synthetic check, known answer
+  n =   5: promised >= 0.01, true share 0.41, promise kept in 100.0 % of 400 runs
+  n =  20: promised >= 0.42, true share 0.80, promise kept in 100.0 % of 400 runs
+  n = 200: promised >= 0.92, true share 0.98, promise kept in 100.0 % of 400 runs
+  tests needed for a promise of 50 / 80 / 90 % (box with 6 support points): 30 / 86 / 178
+
+2. Largest box of every state, fixed base
+  Dec     n = 5, support points 4, promise for a new test >= 0.00
+          k (kN/m) 56.4-57.5   63.3-65.3   72.5-73.8
+  Jan r1  n = 4, support points 3, promise for a new test >= 0.00
+          k (kN/m) 55.7-56.6   60.3-62.2   74.0-75.5
+  Jan r2  n = 4, support points 4, promise for a new test >= 0.00
+          k (kN/m) 53.6-55.6   58.2-62.9   73.0-77.2
+  one frequency at a time, promise with 2 support points: n = 5: 0.06, n = 4: 0.02
+  samples of k from 20-150 kN/m that hit the December box: 0.14 of 1 000 000
+
+3. Is the change seen?
+  Dec against Jan r1
+    f1: -1.11 %  separate, p = 0.016
+    f2: -0.28 %  overlap
+    f3: -0.68 %  separate, p = 0.016
+    k1: -1.35 %  separate, p = 0.016
+    k2: -4.70 %  separate, p = 0.016
+    k3: +2.04 %  separate, p = 0.016
+    whole boxes mapped to k separate in: k2, k3
+  Dec against Jan r2
+    f1: -2.21 %  separate, p = 0.016
+    f2: -0.92 %  separate, p = 0.016
+    f3: -0.91 %  separate, p = 0.016
+    k1: -4.63 %  separate, p = 0.016
+    k2: -5.45 %  separate, p = 0.016
+    k3: +2.25 %  separate, p = 0.016
+    whole boxes mapped to k separate in: k1, k2
+  Jan r1 against Jan r2
+    f1: -1.11 %  separate, p = 0.029
+    f2: -0.64 %  separate, p = 0.029
+    f3: -0.22 %  separate, p = 0.029
+    k1: -3.32 %  separate, p = 0.029
+    k2: -0.79 %  overlap
+    k3: +0.21 %  overlap
+    whole boxes mapped to k separate in: k1
+  growth of the largest set as tests arrive in time order
+    first  5 tests: promise >= 0.00, width of k1, k2, k3 = 1.0, 2.0, 1.3 kN/m
+    first  9 tests: promise >= 0.11, width of k1, k2, k3 = 3.7, 6.9, 5.0 kN/m
+    first 13 tests: promise >= 0.19, width of k1, k2, k3 = 6.5, 13.9, 11.6 kN/m
+    f1 range of the first 5 tests is 0.012 Hz, of all 13 0.180 Hz; a random choice of 5 tests is as narrow in 0.08 % of cases
+  f1 change from December for the same excitation, %: r1 -1.05, -1.05, -1.13, -1.10;  r2 -2.31, -2.27, -2.35, -1.81
+
+4. How small a drop of k1 can be seen with 5 + 4 tests? (4000 runs)
+    scatter as in Jan r1: k1 -0.0 %: f1 separates in 2 %
+    scatter as in Jan r1: k1 -0.5 %: f1 separates in 50 %
+    scatter as in Jan r1: k1 -1.0 %: f1 separates in 98 %
+    scatter as in Jan r1: k1 -2.0 %: f1 separates in 100 %
+    scatter as in Jan r1: k1 -3.0 %: f1 separates in 100 %
+    scatter as in Jan r1: k1 -5.0 %: f1 separates in 100 %
+    scatter as in Jan r2: k1 -0.0 %: f1 separates in 2 %
+    scatter as in Jan r2: k1 -0.5 %: f1 separates in 3 %
+    scatter as in Jan r2: k1 -1.0 %: f1 separates in 8 %
+    scatter as in Jan r2: k1 -2.0 %: f1 separates in 37 %
+    scatter as in Jan r2: k1 -3.0 %: f1 separates in 72 %
+    scatter as in Jan r2: k1 -5.0 %: f1 separates in 99 %
+
+5. Is the wrong model seen?
+  frequencies only: every box above has a non-empty set of k, so no
+  second frame with the same frequencies: 172.4 / 33.5 / 44.5 kN/m
+  with floor ratios added (largest miss, share of the largest floor):
+    Dec     fixed base 0.152, measured table motion 0.088, second frame 2.817
+    Jan r1  fixed base 0.172, measured table motion 0.089, second frame 2.918
+    Jan r2  fixed base 0.149, measured table motion 0.089, second frame 3.078
+  where is the change from December, % of k1, k2, k3?
+    Jan r1: fixed base -1.4 / -4.7 / +2.0,  measured table motion -2.1 / -3.4 / +1.5
+    Jan r2: fixed base -4.6 / -5.5 / +2.2,  measured table motion -5.7 / -3.8 / +1.6
+    control, correct model: false alarm in 3 of 100 simulated states
+
+##########################################################################################
+#  synthetic_check.py
+##########################################################################################
+40 synthetic records, error of the identified frequency (Hz)
+                     decay fit                 FFT bin of the tail    
+mode          mean       std    stated u          mean       std     damping error
+1           0.0000    0.0005      0.0004       -0.0101    0.0875    -0.02 +/- 0.25 %
+2          -0.0000    0.0005      0.0004       -0.0565    0.1982     0.06 +/- 0.26 %
+3           0.0000    0.0005      0.0004       -0.0025    0.0348    -0.03 +/- 0.33 %
+
+##########################################################################################
+#  tests.py
+##########################################################################################
+.....................................................                    [100%]
+53 passed in 47.04s
+

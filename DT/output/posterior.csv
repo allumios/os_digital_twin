@@ -1,0 +1,19 @@
+state,base,storey,mean,sd,q025,q975
+Dec,fixed base,1,56969.9,202.5,56590.2,57381.7
+Dec,fixed base,2,64211.7,417.2,63392.7,64998.0
+Dec,fixed base,3,73225.2,297.3,72624.7,73834.4
+Dec,measured table motion,1,60152.4,224.6,59704.5,60613.7
+Dec,measured table motion,2,67020.5,389.9,66291.0,67787.0
+Dec,measured table motion,3,68858.4,301.3,68264.2,69472.3
+Jan r1,fixed base,1,56197.3,247.5,55757.8,56668.4
+Jan r1,fixed base,2,61196.2,561.8,60182.0,62247.7
+Jan r1,fixed base,3,74722.0,550.7,73728.2,75699.0
+Jan r1,measured table motion,1,58887.5,201.9,58509.7,59307.8
+Jan r1,measured table motion,2,64762.2,414.4,63928.0,65564.3
+Jan r1,measured table motion,3,69853.1,453.7,69012.9,70769.1
+Jan r2,fixed base,1,54411.8,517.1,53542.1,55625.4
+Jan r2,fixed base,2,60501.7,1368.1,57151.4,62566.2
+Jan r2,fixed base,3,75060.3,1349.7,72848.0,78283.5
+Jan r2,measured table motion,1,56736.7,570.6,55685.8,57739.1
+Jan r2,measured table motion,2,64406.4,788.5,62684.7,65774.1
+Jan r2,measured table motion,3,70044.5,949.0,68431.3,72042.8
